@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+"""Da includere nel progetto: path("", include("eduwisp_family.urls"))."""
+
+from django.urls import path
+
+from . import views
+
+app_name = "eduwisp_family"
+P = "api/family/v1/"
+
+urlpatterns = [
+    # Telefono del figlio
+    path(P + "telefono/collega", views.Collega.as_view(), name="collega"),
+    path(P + "telefono/regole", views.Regole.as_view(), name="regole"),
+    path(P + "telefono/stato", views.Stato.as_view(), name="stato"),
+    path(P + "telefono/tempo-extra", views.TempoExtra.as_view(), name="tempo_extra"),
+    path(P + "telefono/rimozione", views.ChiediRimozione.as_view(), name="rimozione"),
+    path(P + "telefono/consenso-posizione", views.ConsensoPosizione.as_view(), name="consenso"),
+    # Familiari
+    path(P + "figli", views.Figli.as_view(), name="figli"),
+    path(P + "figli/<int:pk>", views.Figlio.as_view(), name="figlio"),
+    path(P + "figli/<int:pk>/codice", views.Codice.as_view(), name="codice"),
+    path(P + "figli/<int:pk>/regole", views.RegoleFiglio.as_view(), name="regole_figlio"),
+    path(P + "figli/<int:pk>/pausa", views.Pausa.as_view(), name="pausa"),
+    path(P + "figli/<int:pk>/avvisi-letti", views.AvvisiLetti.as_view(), name="avvisi_letti"),
+    path(P + "tempo-extra/<int:pk>", views.DecidiTempoExtra.as_view(), name="decidi_tempo_extra"),
+    path(
+        P + "telefoni/<uuid:pk>/rimozione",
+        views.ConsentiRimozione.as_view(),
+        name="consenti_rimozione",
+    ),
+]

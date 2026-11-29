@@ -1,23 +1,27 @@
 # Privacy — eduwisp-family
 
-Documento vivo: va aggiornato a ogni modifica che riguarda dati personali. Riferimenti: [Quadro normativo](https://eduwisp.org/docs/sicurezza-privacy/quadro-normativo/), [Requisiti di conformità](https://eduwisp.org/docs/requisiti/requisiti/#requisiti-di-conformità).
+Documento vivo: va aggiornato a ogni modifica che riguarda dati personali. Decisioni: [ADR-0014](https://eduwisp.org/docs/decisioni/0014-family-control-facoltativo-multipiattaforma/), [ADR-0024](https://eduwisp.org/docs/decisioni/0024-controllo-familiare-completo/). **Prototipo: solo dati fittizi.** Prima dell'uso reale servono DPIA, parere legale sul titolare del trattamento e informativa per il figlio.
 
-## Dati personali previsti
+## Dominio separato dalla scuola
 
-- Relazione genitore/tutore-studente e relative deleghe.
-- Regole familiari impostate.
-- Da evitare: informazioni familiari non necessarie (affidamento, motivazioni delle revoche).
+Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio lo crea il genitore. I ruoli della scuola non hanno accesso a questi dati. In produzione il server è un'istanza separata; la demo, con soli dati fittizi, usa la stessa installazione.
 
-## Da definire prima dello sviluppo
+## Dati trattati
 
-| Dato | Finalità | Base giuridica | Conservazione | Chi vi accede |
-|---|---|---|---|---|
-| | | | | |
+| Dato | Finalità | Conservazione | Chi vi accede |
+|---|---|---|---|
+| Nome del figlio (scelto dal genitore) e data di nascita facoltativa | Riconoscere il figlio; la data serve solo per la maggiore età | Finché il familiare non lo elimina | Familiari collegati |
+| Familiari collegati (account) | Chi gestisce le regole | Come sopra | Familiari collegati |
+| Telefono del figlio: modello, versione dell'app, impronta della credenziale, ultimo contatto, stato delle protezioni | Funzionamento e avvisi se il controllo viene disattivato | Finché il telefono è collegato | Familiari collegati |
+| **Ultima posizione** (latitudine, longitudine, precisione, ora) | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
+| Tempo d'uso per app e per giorno | Limiti di tempo e riepilogo, visibile anche al figlio | **30 giorni**, poi cancellato | Familiari collegati e il figlio |
+| Regole, blocchi temporanei, richieste di tempo extra con nota | Applicare le regole | Finché il figlio esiste | Familiari collegati e il figlio |
+| Avvisi (protezione disattivata, telefono silenzioso, richiesta di disinstallare) | Proteggere il controllo scelto dal genitore | Finché il familiare non li cancella | Familiari collegati |
+
+**Mai raccolti** (RC-005): messaggi, chat, email, contenuti, cronologia dei siti, tasti premuti, schermate, chiamate, storico delle posizioni.
+
+**Dai 18 anni** il ragazzo decide sulla posizione dal suo telefono e può togliere l'app; non partono più avvisi di protezione.
 
 ---
 
-🇬🇧 *Expected personal data:*
-
-- *Parent/guardian-student relationship and delegations.*
-- *Family rules set.*
-- *Avoided: unnecessary family information (custody details, revocation reasons).*
+🇬🇧 *Separate from the school domain; prototype with fictitious data only. Stored: child's name and optional birth date, linked family members, device technical data and protection status, **only the latest location (overwritten, no history)**, per-app daily usage kept 30 days, rules, extra-time requests, alerts. Never collected: messages, browsing history, keystrokes, screenshots, calls, location history. From age 18 the young person decides on location and can remove the app.*

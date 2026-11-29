@@ -1,3 +1,59 @@
 # Family Control — documentazione per sviluppatori
 
-*Da scrivere quando il modulo entra in sviluppo. / To be written when development starts.*
+🇬🇧 *English summary at the end.*
+
+## Installazione nel progetto
+
+```python
+INSTALLED_APPS += ["rest_framework", "eduwisp_api", "eduwisp_family"]
+urlpatterns += [path("", include("eduwisp_family.urls"))]
+```
+
+Comando periodico, ogni 10 minuti circa: `python manage.py family_controlli` (avvisi per i telefoni che non comunicano da 30 minuti, cancellazione dell'uso più vecchio di 30 giorni e dei codici scaduti).
+
+## API `/api/family/v1/`
+
+Risposte JSON in italiano, `Cache-Control: no-store`. Errori: `{"errore": "…"}` con 400, 401, 403 o 404. Un familiare vede solo i figli che gestisce: per gli altri la risposta è sempre 404.
+
+### Telefono del figlio
+
+Credenziale `Authorization: Bearer <telefono>.<segreto>`, ottenuta con il codice di collegamento.
+
+| Metodo e percorso | Corpo | Risposta |
+|---|---|---|
+| `POST telefono/collega` | `codice`, `modello`, `versione` | 201: `telefono`, `token` (una sola volta), `figlio` |
+| `GET telefono/regole` | — | regole da applicare (vedi sotto) |
+| `POST telefono/stato` | `posizione` (`lat`, `lon`, `precisione`), `uso` (`pacchetto`, `nome`, `secondi` di oggi), `protezioni` (`admin`, `accessibility`, `location`, `usage_access`, `notification`: sì/no), `versione` | regole aggiornate |
+| `POST telefono/tempo-extra` | `minuti` (1–240), `nota` | 201 |
+| `POST telefono/rimozione` | — | regole; avviso ai familiari |
+| `POST telefono/consenso-posizione` | `consenso` | solo dai 18 anni, altrimenti 403 |
+
+Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`.
+
+La posizione si invia solo se `posizione` è vero: sul server resta soltanto l'ultima.
+
+### Familiari
+
+Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della demo non può modificare.
+
+| Metodo e percorso | Uso |
+|---|---|
+| `GET figli` · `POST figli` (`nome`, `data_nascita`) | elenco e creazione |
+| `GET figli/<id>` | telefoni con posizione e protezioni, regole, uso degli ultimi 7 giorni, richieste, avvisi |
+| `POST figli/<id>/codice` | codice di collegamento, valido 15 minuti |
+| `PUT figli/<id>/regole` | aggiorna solo i campi presenti |
+| `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
+| `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
+| `POST tempo-extra/<id>` (`approva`) | decide una richiesta |
+| `POST telefoni/<id>/rimozione` | consente di disinstallare l'app dal telefono del figlio |
+
+## Prove
+
+```sh
+pip install -e ".[test]"
+pytest -q
+```
+
+---
+
+🇬🇧 *Django app `eduwisp_family`, API under `/api/family/v1/`: `telefono/*` for the child's phone (credential from a one-time pairing code), the rest for family members with the EduWISP Family app token. Periodic command `family_controlli` (silent-phone alerts, purge of old usage and codes). Only the latest location is stored; usage is kept 30 days.*

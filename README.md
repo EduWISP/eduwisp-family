@@ -6,9 +6,9 @@
 
 Parental control **open source e gratuito**, **facoltativo e scelto dal genitore**: regole aggiuntive sul tablet della scuola e gestione dei **dispositivi della famiglia** (telefoni e tablet Android, PC Windows e Linux; Apple in programma). Limiti di tempo, fasce orarie, filtro web, app consentite, riepiloghi visibili anche al figlio. Nessuna sorveglianza nascosta. Vedi [ADR-0014](https://eduwisp.org/docs/decisioni/0014-family-control-facoltativo-multipiattaforma/).
 
-> 🚧 **Stato: progettazione.** Questo repository non contiene ancora codice. La progettazione è nella [documentazione EduWISP](https://eduwisp.org/docs/moduli/family-control/).
+> 🧪 **Stato: prototipo v0 del server**, solo dati fittizi ([ADR-0024](https://eduwisp.org/docs/decisioni/0024-controllo-familiare-completo/)): figli creati dal genitore, collegamento del **telefono del figlio** con un codice, limiti di tempo e per app, blocco notturno, app bloccate, **blocco temporaneo**, **posizione attuale** (mai nascosta, nessuno storico), riepilogo d'uso, tempo extra su richiesta, rimozione dell'app solo con il genitore (o dai 18 anni) e avvisi. L'app del telefono del figlio (`eduwisp-family-android`) e la sezione nell'app EduWISP Famiglia sono in arrivo.
 
-🇬🇧 *Optional, parent-chosen, free and open-source parental control for the school tablet and family devices (Android, Windows, Linux; Apple planned). **Status: design phase**, no code yet. See the [design docs](https://eduwisp.org/docs/en/modules/family-control/).*
+🇬🇧 *Optional, parent-chosen, free and open-source parental control for the school tablet and family devices (Android, Windows, Linux; Apple planned). **Status: v0 server prototype** (ADR-0024): child phone pairing, time limits, schedules, blocked apps, pause, current location (never hidden, no history), usage summary, extra time, removal only with the parent, alerts. Fictitious data only. See the [design docs](https://eduwisp.org/docs/en/modules/family-control/).*
 
 ## Documentazione / Documentation
 
@@ -18,7 +18,7 @@ Parental control **open source e gratuito**, **facoltativo e scelto dal genitore
 
 ## Dipendenze / Dependencies
 
-[`eduwisp-utils`](https://github.com/EduWISP/eduwisp-utils), [`eduwisp-users`](https://github.com/EduWISP/eduwisp-users), [`eduwisp-audit`](https://github.com/EduWISP/eduwisp-audit), [`eduwisp-school`](https://github.com/EduWISP/eduwisp-school), [`eduwisp-policy`](https://github.com/EduWISP/eduwisp-policy)
+[`eduwisp-users`](https://github.com/EduWISP/eduwisp-users), [`eduwisp-devices`](https://github.com/EduWISP/eduwisp-devices) (gestione dei segreti), [`eduwisp-api`](https://github.com/EduWISP/eduwisp-api) (accesso dei familiari con il token dell'app EduWISP Famiglia)
 
 ## Privacy
 

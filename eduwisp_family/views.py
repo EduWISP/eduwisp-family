@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+"""API del Family Control (ADR-0024): ``/api/family/v1/``.
+
+- ``telefono/…``: l'app del figlio, con la credenziale ottenuta dal codice di collegamento;
+- tutto il resto: i familiari, con il token dell'app EduWISP Famiglia (eduwisp-api).
+
+Ogni familiare vede solo i figli che gestisce: per gli altri la risposta è 404.
+"""
+
+from datetime import date, timedelta
+
+from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Sum
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from eduwisp_api.auth import AppTokenAuthentication, SolaLettura
+from rest_framework import authentication, exceptions, permissions
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import services
+from .models import (
+    Alert,
+    Child,
+    ExtraTimeRequest,
+    FamilyDevice,
+    LastLocation,
+    RequestStatus,
+    UsageDay,
+)
+
+
+class _Base(APIView):
+    def finalize_response(self, request, response, *args, **kwargs):
+        risposta = super().finalize_response(request, response, *args, **kwargs)
+        risposta["Cache-Control"] = "no-store"  # dati di minori: niente copie nelle cache
+        return risposta
+
+    def handle_exception(self, exc):
+        if isinstance(exc, Http404 | Child.DoesNotExist):
+            return Response({"errore": "Non trovato."}, status=404)
+        if isinstance(exc, ValidationError):
+            return Response({"errore": " ".join(exc.messages)}, status=400)
+        if isinstance(exc, PermissionDenied):
+            return Response({"errore": str(exc) or "Operazione non consentita."}, status=403)
+        return super().handle_exception(exc)
+
+
+# --- Telefono del figlio ----------------------------------------------------
+
+
+class DeviceAuthentication(authentication.BaseAuthentication):
+    """``Authorization: Bearer <id>.<segreto>`` del telefono del figlio."""
+
+    def authenticate(self, request):
+        schema, _, credenziale = request.headers.get("Authorization", "").partition(" ")
+        if schema != "Bearer" or not credenziale:
+            return None
+        device = services.device_from_token(credenziale)
+        if device is None:
+            raise exceptions.AuthenticationFailed("Credenziale del telefono non valida.")
+        return AnonymousUser(), device
+
+    def authenticate_header(self, request):
+        return "Bearer"
+
+
+class IsDevice(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return isinstance(request.auth, FamilyDevice)
+
+
+class DeviceView(_Base):
+    authentication_classes = [DeviceAuthentication]
+    permission_classes = [IsDevice]
+
+
+class Collega(_Base):
+    """Codice di collegamento → credenziale del telefono (una sola volta)."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        device, token = services.pair(
+            request.data.get("codice"),
+            request.data.get("modello", ""),
+            request.data.get("versione", ""),
+        )
+        return Response(
+            {"telefono": str(device.pk), "token": token, "figlio": device.child.name}, status=201
+        )
+
+
+class Regole(DeviceView):
+    def get(self, request):
+        return Response(services.rules_for_device(request.auth))
+
+
+class Stato(DeviceView):
+    def post(self, request):
+        device = services.report(request.auth, request.data)
+        return Response(services.rules_for_device(device))
+
+
+class TempoExtra(DeviceView):
+    def post(self, request):
+        r = services.request_extra(
+            request.auth, request.data.get("minuti"), request.data.get("nota", "")
+        )
+        return Response({"richiesta": r.pk, "stato": r.status}, status=201)
+
+
+class ChiediRimozione(DeviceView):
+    def post(self, request):
+        services.request_removal(request.auth)
+        return Response(services.rules_for_device(request.auth))
+
+
+class ConsensoPosizione(DeviceView):
+    def post(self, request):
+        device = services.set_location_consent(request.auth, request.data.get("consenso") is True)
+        return Response(services.rules_for_device(device))
+
+
+# --- Familiari --------------------------------------------------------------
+
+
+class ParentView(_Base):
+    authentication_classes = [AppTokenAuthentication]
+    permission_classes = [IsAuthenticated, SolaLettura]
+
+    def child(self, pk):
+        return services.child_for(self.request.user, pk)
+
+
+def _dispositivo(d, now):
+    posizione = None
+    if d.location_allowed(timezone.localdate(now)):
+        loc = LastLocation.objects.filter(device=d).first()
+        if loc is not None:
+            posizione = {
+                "lat": loc.latitude,
+                "lon": loc.longitude,
+                "precisione": loc.accuracy_m,
+                "il": loc.taken_at.isoformat(),
+            }
+    return {
+        "id": str(d.pk),
+        "modello": d.model,
+        "versione": d.app_version,
+        "collegato_il": d.paired_at.isoformat(),
+        "ultimo_contatto": d.last_seen_at.isoformat() if d.last_seen_at else None,
+        "protezioni": d.protections,
+        "protetto": bool(d.protections) and all(d.protections.values()),
+        "posizione": posizione,
+        "rimozione_chiesta": d.removal_requested_at is not None and d.released_at is None,
+        "rimozione_consentita": d.released_at is not None,
+    }
+
+
+def _uso(child, giorni, today):
+    dal = today - timedelta(days=giorni - 1)
+    righe = (
+        UsageDay.objects.filter(device__child=child, day__gte=dal)
+        .values("day", "package", "name")
+        .annotate(secondi=Sum("seconds"))
+        .order_by("day", "-secondi")
+    )
+    per_giorno = {}
+    for r in righe:
+        g = per_giorno.setdefault(r["day"].isoformat(), {"totale": 0, "app": []})
+        g["totale"] += r["secondi"]
+        g["app"].append({"pacchetto": r["package"], "nome": r["name"], "secondi": r["secondi"]})
+    return per_giorno
+
+
+def _regole(r):
+    return {
+        "limite_giornaliero": r.daily_limit_minutes,
+        "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
+        "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
+        "app_bloccate": r.blocked_apps,
+        "limiti_app": r.app_limits,
+        "sempre_consentite": r.always_allowed,
+        "pausa_fino": r.pause_until.isoformat()
+        if r.pause_until and r.pause_until > timezone.now()
+        else None,
+    }
+
+
+def _figlio(child, now, dettaglio=False):
+    oggi = timezone.localdate(now)
+    dati = {
+        "id": child.pk,
+        "nome": child.name,
+        "data_nascita": child.birth_date.isoformat() if child.birth_date else None,
+        "maggiorenne": child.is_adult(oggi),
+        "telefoni": [_dispositivo(d, now) for d in child.devices.order_by("paired_at")],
+        "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True).count(),
+        "richieste_in_attesa": child.extra_requests.filter(status=RequestStatus.IN_ATTESA).count(),
+    }
+    if dettaglio:
+        dati |= {
+            "regole": _regole(child.rules),
+            "tempo_extra_oggi": services.extra_minutes_today(child, now),
+            "uso": _uso(child, 7, oggi),
+            "richieste": [
+                {
+                    "id": r.pk,
+                    "minuti": r.minutes,
+                    "nota": r.note,
+                    "stato": r.status,
+                    "il": r.created_at.isoformat(),
+                }
+                for r in child.extra_requests.all()[:20]
+            ],
+            "avvisi": [
+                {
+                    "id": a.pk,
+                    "tipo": a.kind,
+                    "testo": a.get_kind_display(),
+                    "dettaglio": a.detail,
+                    "il": a.created_at.isoformat(),
+                    "letto": a.read_at is not None,
+                }
+                for a in child.alerts.all()[:30]
+            ],
+            "familiari": sorted(
+                g.user.get_full_name() or g.user.get_username()
+                for g in child.guardians.select_related("user")
+            ),
+        }
+    return dati
+
+
+def _data(value):
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValidationError("Data di nascita non valida (AAAA-MM-GG).") from None
+
+
+class Figli(ParentView):
+    def get(self, request):
+        now = timezone.now()
+        return Response({"figli": [_figlio(c, now) for c in services.children_for(request.user)]})
+
+    def post(self, request):
+        child = services.create_child(
+            request.user, request.data.get("nome"), _data(request.data.get("data_nascita"))
+        )
+        return Response(_figlio(child, timezone.now(), dettaglio=True), status=201)
+
+
+class Figlio(ParentView):
+    def get(self, request, pk):
+        return Response(_figlio(self.child(pk), timezone.now(), dettaglio=True))
+
+
+class Codice(ParentView):
+    def post(self, request, pk):
+        codice = services.new_pairing_code(request.user, self.child(pk))
+        return Response(
+            {
+                "codice": codice,
+                "valido_minuti": int(services.CODICE_VALIDITA.total_seconds() // 60),
+            },
+            status=201,
+        )
+
+
+class RegoleFiglio(ParentView):
+    def put(self, request, pk):
+        r = services.set_rules(self.child(pk), request.data)
+        return Response(_regole(r))
+
+
+class Pausa(ParentView):
+    def post(self, request, pk):
+        r = services.pause(self.child(pk), request.data.get("minuti"))
+        return Response(_regole(r))
+
+
+class DecidiTempoExtra(ParentView):
+    def post(self, request, pk):
+        richiesta = get_object_or_404(
+            ExtraTimeRequest, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.decide_extra(request.user, richiesta, request.data.get("approva") is True)
+        return Response({"stato": richiesta.status})
+
+
+class ConsentiRimozione(ParentView):
+    def post(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.confirm_removal(request.user, device)
+        return Response(_dispositivo(device, timezone.now()))
+
+
+class AvvisiLetti(ParentView):
+    def post(self, request, pk):
+        child = self.child(pk)
+        n = Alert.objects.filter(child=child, read_at__isnull=True).update(read_at=timezone.now())
+        return Response({"letti": n})
