@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+"""Dati del Family Control (ADR-0014, ADR-0024).
+
+Dominio separato dalla scuola: nessun collegamento agli studenti, alle classi o ai tablet
+dell'istituto. La posizione è solo l'ultima (nessuno storico); il tempo d'uso si conserva
+per [USO_GIORNI] giorni.
+"""
+
+import uuid
+from datetime import date
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+MAGGIORE_ETA = 18
+USO_GIORNI = 30
+"""Riepiloghi d'uso conservati, poi cancellati (minimizzazione)."""
+
+
+class Child(models.Model):
+    """Figlio nel Family Control: lo crea il genitore, nessun legame con la scuola."""
+
+    name = models.CharField("nome", max_length=60)
+    birth_date = models.DateField("data di nascita", null=True, blank=True)
+    created_at = models.DateTimeField("creato il", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "figlio"
+        verbose_name_plural = "figli"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def is_adult(self, today=None):
+        if self.birth_date is None:
+            return False
+        today = today or timezone.localdate()
+        anni = today.year - self.birth_date.year
+        if (today.month, today.day) < (self.birth_date.month, self.birth_date.day):
+            anni -= 1
+        return anni >= MAGGIORE_ETA
+
+
+class ChildGuardian(models.Model):
+    """Familiare che gestisce il Family Control del figlio."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="guardians")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "familiare"
+        verbose_name_plural = "familiari"
+        constraints = [
+            models.UniqueConstraint(fields=["child", "user"], name="familiare_una_volta")
+        ]
+
+    def __str__(self):
+        return f"{self.user} → {self.child}"
+
+
+class Rules(models.Model):
+    """Regole del figlio, uguali su tutti i suoi telefoni."""
+
+    child = models.OneToOneField(Child, on_delete=models.CASCADE, related_name="rules")
+    daily_limit_minutes = models.PositiveIntegerField(
+        "limite giornaliero (minuti)", null=True, blank=True
+    )
+    bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
+    bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
+    blocked_apps = models.JSONField("app bloccate", default=list, blank=True)
+    app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
+    always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
+    pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
+    version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "regole"
+        verbose_name_plural = "regole"
+
+    def __str__(self):
+        return f"Regole di {self.child}"
+
+
+class FamilyDevice(models.Model):
+    """Telefono del figlio collegato con un codice (ADR-0024)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="devices")
+    model = models.CharField("modello", max_length=64, blank=True)
+    app_version = models.CharField("versione dell'app", max_length=32, blank=True)
+    secret_hash = models.CharField(max_length=64, editable=False)
+    paired_at = models.DateTimeField("collegato il", auto_now_add=True)
+    last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
+    protections = models.JSONField("protezioni attive", default=dict, blank=True)
+    location_consent = models.BooleanField(
+        "consenso alla posizione (dai 18 anni)", null=True, blank=True
+    )
+    removal_requested_at = models.DateTimeField("rimozione chiesta il", null=True, blank=True)
+    released_at = models.DateTimeField("rimozione confermata il", null=True, blank=True)
+    silent_alerted_at = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "telefono del figlio"
+        verbose_name_plural = "telefoni dei figli"
+
+    def __str__(self):
+        return f"{self.model or 'Telefono'} di {self.child}"
+
+    def location_allowed(self, today=None):
+        """Sotto i 18 anni sempre (visibile al figlio); dopo solo con il suo consenso."""
+        return not self.child.is_adult(today) or self.location_consent is True
+
+
+class PairingCode(models.Model):
+    """Codice monouso per collegare il telefono del figlio, valido pochi minuti."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="pairing_codes")
+    code_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "codice di collegamento"
+        verbose_name_plural = "codici di collegamento"
+
+    def __str__(self):
+        return f"Codice per {self.child}"
+
+
+class LastLocation(models.Model):
+    """Solo l'ultima posizione: si sovrascrive, nessuno storico (ADR-0024)."""
+
+    device = models.OneToOneField(
+        FamilyDevice, on_delete=models.CASCADE, primary_key=True, related_name="location"
+    )
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    accuracy_m = models.PositiveIntegerField(null=True, blank=True)
+    taken_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "ultima posizione"
+        verbose_name_plural = "ultime posizioni"
+
+    def __str__(self):
+        return f"Ultima posizione di {self.device}"
+
+
+class UsageDay(models.Model):
+    """Tempo d'uso di un'app in un giorno, conservato [USO_GIORNI] giorni."""
+
+    device = models.ForeignKey(FamilyDevice, on_delete=models.CASCADE, related_name="usage")
+    day = models.DateField(default=date.today)
+    package = models.CharField(max_length=255)
+    name = models.CharField(max_length=100, blank=True)
+    seconds = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "uso giornaliero"
+        verbose_name_plural = "uso giornaliero"
+        constraints = [
+            models.UniqueConstraint(fields=["device", "day", "package"], name="uso_unico")
+        ]
+
+    def __str__(self):
+        return f"{self.package} {self.day}: {self.seconds} s"
+
+
+class RequestStatus(models.TextChoices):
+    IN_ATTESA = "pending", "in attesa"
+    APPROVATA = "approved", "approvata"
+    RESPINTA = "rejected", "respinta"
+
+
+class ExtraTimeRequest(models.Model):
+    """Richiesta di tempo extra dal figlio, decisa da un familiare."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="extra_requests")
+    device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
+    minutes = models.PositiveIntegerField()
+    note = models.CharField(max_length=200, blank=True)
+    status = models.CharField(
+        max_length=10, choices=RequestStatus.choices, default=RequestStatus.IN_ATTESA
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "richiesta di tempo extra"
+        verbose_name_plural = "richieste di tempo extra"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.minutes} minuti per {self.child} ({self.get_status_display()})"
+
+
+class AlertKind(models.TextChoices):
+    PROTEZIONE = "protection", "protezione disattivata"
+    SILENZIO = "silent", "il telefono non comunica"
+    RIMOZIONE = "removal", "il figlio chiede di disinstallare"
+    TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
+
+
+class Alert(models.Model):
+    """Avviso per i familiari del figlio."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="alerts")
+    device = models.ForeignKey(FamilyDevice, on_delete=models.CASCADE, null=True)
+    kind = models.CharField(max_length=20, choices=AlertKind.choices)
+    detail = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "avviso"
+        verbose_name_plural = "avvisi"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} — {self.child}"

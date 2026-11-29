@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+"""Family Control (ADR-0024): solo dati fittizi."""
+
+from datetime import date, timedelta
+
+import pytest
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.utils import timezone
+from eduwisp_api.models import AppToken
+from rest_framework.test import APIClient
+
+from eduwisp_family import services
+from eduwisp_family.models import Alert, AlertKind, FamilyDevice, LastLocation, UsageDay
+
+P = "/api/family/v1/"
+pytestmark = pytest.mark.django_db
+
+
+def familiare(nome):
+    user = get_user_model().objects.create_user(nome)
+    _, credenziale = AppToken.issue(user, "telefono")
+    api = APIClient()
+    api.credentials(HTTP_AUTHORIZATION="Bearer " + credenziale)
+    return user, api
+
+
+def telefono(api_genitore, figlio_id):
+    codice = api_genitore.post(f"{P}figli/{figlio_id}/codice").json()["codice"]
+    r = APIClient().post(
+        P + "telefono/collega", {"codice": codice, "modello": "Telefono di prova"}, format="json"
+    )
+    assert r.status_code == 201, r.content
+    api = APIClient()
+    api.credentials(HTTP_AUTHORIZATION="Bearer " + r.json()["token"])
+    return api, FamilyDevice.objects.get(pk=r.json()["telefono"])
+
+
+@pytest.fixture
+def famiglia():
+    madre, api_madre = familiare("madre")
+    r = api_madre.post(P + "figli", {"nome": "Luca", "data_nascita": "2013-05-10"}, format="json")
+    assert r.status_code == 201
+    return {"madre": madre, "api": api_madre, "figlio": r.json()["id"]}
+
+
+def test_collegamento_con_codice_monouso(famiglia):
+    api = famiglia["api"]
+    codice = api.post(f"{P}figli/{famiglia['figlio']}/codice").json()["codice"]
+    r = APIClient().post(P + "telefono/collega", {"codice": codice.lower()}, format="json")
+    assert r.status_code == 201 and r.json()["figlio"] == "Luca"
+    # Il codice vale una sola volta
+    assert (
+        APIClient().post(P + "telefono/collega", {"codice": codice}, format="json").status_code
+        == 403
+    )
+    assert (
+        APIClient()
+        .post(P + "telefono/collega", {"codice": "SBAGLIATO1"}, format="json")
+        .status_code
+        == 403
+    )
+
+
+def test_codice_scaduto(famiglia):
+    child = services.children_for(famiglia["madre"]).get()
+    codice = services.new_pairing_code(
+        famiglia["madre"], child, now=timezone.now() - timedelta(hours=1)
+    )
+    assert (
+        APIClient().post(P + "telefono/collega", {"codice": codice}, format="json").status_code
+        == 403
+    )
+
+
+def test_regole_posizione_e_uso(famiglia):
+    api = famiglia["api"]
+    tel, device = telefono(api, famiglia["figlio"])
+    r = api.put(
+        f"{P}figli/{famiglia['figlio']}/regole",
+        {
+            "limite_giornaliero": 120,
+            "notte_dalle": "22:00",
+            "notte_fino": "07:00",
+            "app_bloccate": ["com.example.gioco"],
+            "limiti_app": {"com.example.video": 30},
+        },
+        format="json",
+    )
+    assert r.status_code == 200, r.content
+    regole = tel.get(P + "telefono/regole").json()
+    assert regole["limite_giornaliero"] == 120 and regole["notte_dalle"] == "22:00"
+    assert regole["app_bloccate"] == ["com.example.gioco"] and regole["posizione"] is True
+    assert regole["rimozione_consentita"] is False and regole["familiari"] == ["madre"]
+
+    stato = {
+        "posizione": {"lat": 40.66, "lon": 16.6, "precisione": 20},
+        "uso": [{"pacchetto": "com.example.video", "nome": "Video", "secondi": 1200}],
+        "protezioni": {"admin": True, "accessibility": True, "location": True},
+    }
+    assert tel.post(P + "telefono/stato", stato, format="json").status_code == 200
+    # Nuova posizione: si sovrascrive, nessuno storico
+    stato["posizione"] = {"lat": 40.67, "lon": 16.61}
+    stato["uso"][0]["secondi"] = 1500
+    tel.post(P + "telefono/stato", stato, format="json")
+    assert LastLocation.objects.count() == 1 and UsageDay.objects.get().seconds == 1500
+
+    figlio = api.get(f"{P}figli/{famiglia['figlio']}").json()
+    pos = figlio["telefoni"][0]["posizione"]
+    assert (pos["lat"], pos["lon"]) == (40.67, 16.61)
+    assert figlio["telefoni"][0]["protetto"] is True
+    oggi = timezone.localdate().isoformat()
+    assert figlio["uso"][oggi]["totale"] == 1500
+    assert device.pk  # telefono collegato
+
+
+def test_isolamento_tra_famiglie(famiglia):
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    _, api_altro = familiare("altro")
+    f = famiglia["figlio"]
+    assert api_altro.get(P + "figli").json()["figli"] == []
+    assert api_altro.get(f"{P}figli/{f}").status_code == 404
+    assert api_altro.post(f"{P}figli/{f}/codice").status_code == 404
+    assert (
+        api_altro.put(f"{P}figli/{f}/regole", {"limite_giornaliero": 1}, format="json").status_code
+        == 404
+    )
+    assert api_altro.post(f"{P}figli/{f}/pausa", {"minuti": 10}, format="json").status_code == 404
+    assert api_altro.post(f"{P}telefoni/{device.pk}/rimozione").status_code == 404
+    # Senza credenziali nulla
+    assert APIClient().get(P + "figli").status_code == 401
+    assert APIClient().get(P + "telefono/regole").status_code in (401, 403)
+
+
+def test_avvisi_protezioni_e_silenzio(famiglia):
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    tel.post(
+        P + "telefono/stato", {"protezioni": {"admin": True, "accessibility": True}}, format="json"
+    )
+    assert not Alert.objects.exists()
+    tel.post(
+        P + "telefono/stato", {"protezioni": {"admin": True, "accessibility": False}}, format="json"
+    )
+    tel.post(
+        P + "telefono/stato", {"protezioni": {"admin": True, "accessibility": False}}, format="json"
+    )
+    assert list(Alert.objects.values_list("kind", "detail")) == [
+        (AlertKind.PROTEZIONE, "accessibility")
+    ]
+    # Il telefono smette di comunicare
+    assert services.check_silent(now=timezone.now() + timedelta(hours=1)) == 1
+    assert services.check_silent(now=timezone.now() + timedelta(hours=2)) == 0  # un solo avviso
+    figlio = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()
+    assert figlio["avvisi_da_leggere"] == 2
+    assert famiglia["api"].post(f"{P}figli/{famiglia['figlio']}/avvisi-letti").json()["letti"] == 2
+
+
+def test_rimozione_solo_con_il_familiare(famiglia):
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    r = tel.post(P + "telefono/rimozione").json()
+    assert r["rimozione_consentita"] is False
+    assert Alert.objects.filter(kind=AlertKind.RIMOZIONE).count() == 1
+    figlio = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()
+    assert figlio["telefoni"][0]["rimozione_chiesta"] is True
+    assert famiglia["api"].post(f"{P}telefoni/{device.pk}/rimozione").status_code == 200
+    assert tel.get(P + "telefono/regole").json()["rimozione_consentita"] is True
+
+
+def test_tempo_extra_e_pausa(famiglia):
+    api = famiglia["api"]
+    tel, _ = telefono(api, famiglia["figlio"])
+    assert (
+        tel.post(
+            P + "telefono/tempo-extra", {"minuti": 30, "nota": "compiti"}, format="json"
+        ).status_code
+        == 201
+    )
+    assert tel.post(P + "telefono/tempo-extra", {"minuti": 10}, format="json").status_code == 400
+    richiesta = api.get(f"{P}figli/{famiglia['figlio']}").json()["richieste"][0]
+    assert (
+        api.post(f"{P}tempo-extra/{richiesta['id']}", {"approva": True}, format="json").json()[
+            "stato"
+        ]
+        == "approved"
+    )
+    assert tel.get(P + "telefono/regole").json()["tempo_extra_oggi"] == 30
+    r = api.post(f"{P}figli/{famiglia['figlio']}/pausa", {"minuti": 15}, format="json").json()
+    assert r["pausa_fino"] is not None
+    assert tel.get(P + "telefono/regole").json()["pausa_fino"] is not None
+    api.post(f"{P}figli/{famiglia['figlio']}/pausa", {"minuti": 0}, format="json")
+    assert tel.get(P + "telefono/regole").json()["pausa_fino"] is None
+
+
+def test_maggiorenne_posizione_solo_con_consenso(famiglia):
+    api = famiglia["api"]
+    figlio = api.post(
+        P + "figli", {"nome": "Sara", "data_nascita": "2006-01-01"}, format="json"
+    ).json()
+    tel, device = telefono(api, figlio["id"])
+    regole = tel.get(P + "telefono/regole").json()
+    assert regole["maggiorenne"] and regole["posizione"] is False and regole["rimozione_consentita"]
+    tel.post(P + "telefono/stato", {"posizione": {"lat": 1, "lon": 2}}, format="json")
+    assert not LastLocation.objects.exists()
+    tel.post(P + "telefono/consenso-posizione", {"consenso": True}, format="json")
+    tel.post(P + "telefono/stato", {"posizione": {"lat": 1, "lon": 2}}, format="json")
+    assert api.get(f"{P}figli/{figlio['id']}").json()["telefoni"][0]["posizione"]["lat"] == 1
+    tel.post(P + "telefono/consenso-posizione", {"consenso": False}, format="json")
+    assert not LastLocation.objects.exists()  # revocato: la posizione si cancella
+    # Nessun avviso di protezione per i maggiorenni
+    tel.post(P + "telefono/stato", {"protezioni": {"admin": False}}, format="json")
+    assert not Alert.objects.filter(device=device, kind=AlertKind.PROTEZIONE).exists()
+    # Il minorenne non può dare il «consenso» al posto del genitore
+    tel_luca, _ = telefono(api, famiglia["figlio"])
+    assert (
+        tel_luca.post(
+            P + "telefono/consenso-posizione", {"consenso": False}, format="json"
+        ).status_code
+        == 403
+    )
+
+
+def test_sola_lettura_per_la_demo(famiglia):
+    demo, api_demo = familiare("demo")
+    demo.groups.add(Group.objects.create(name="sola-lettura"))
+    assert api_demo.post(P + "figli", {"nome": "X"}, format="json").status_code == 403
+
+
+def test_pulizia_uso_vecchio(famiglia):
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    UsageDay.objects.create(device=device, day=date(2020, 1, 1), package="x", seconds=10)
+    assert services.purge() >= 1
+    assert not UsageDay.objects.filter(day=date(2020, 1, 1)).exists()
