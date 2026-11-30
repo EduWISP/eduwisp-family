@@ -292,6 +292,13 @@ def test_sola_lettura_per_la_demo(famiglia):
     assert api_demo.post(P + "inviti/accetta", {"codice": "X"}, format="json").status_code == 403
 
 
+def test_nessun_dato_nell_amministrazione():
+    """La scuola (anche chi amministra la piattaforma) non vede figli, telefoni e posizioni."""
+    from django.contrib import admin
+
+    assert not [m for m in admin.site._registry if m._meta.app_label == "eduwisp_family"]
+
+
 def test_pulizia_uso_vecchio(famiglia):
     tel, device = telefono(famiglia["api"], famiglia["figlio"])
     UsageDay.objects.create(device=device, day=date(2020, 1, 1), package="x", seconds=10)
