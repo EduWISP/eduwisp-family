@@ -46,6 +46,7 @@ Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
 | `POST tempo-extra/<id>` (`approva`) | decide una richiesta |
 | `POST telefoni/<id>/rimozione` | consente di disinstallare l'app dal telefono del figlio |
+| `DELETE telefoni/<id>` | toglie il telefono dall'elenco: credenziale, posizione e uso cancellati |
 
 ## Prove
 
