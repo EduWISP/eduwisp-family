@@ -44,6 +44,9 @@ Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della
 | `PUT figli/<id>/regole` | aggiorna solo i campi presenti |
 | `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
+| `POST figli/<id>/invito` | codice per l'altro genitore, valido 24 ore e una sola volta |
+| `POST inviti/accetta` (`codice`) | l'altro genitore segue il figlio; gli altri familiari ricevono l'avviso `guardian` |
+| `POST figli/<id>/esci` | il familiare smette di seguire il figlio; se era l'ultimo, figlio e dati si cancellano (`figlio_cancellato`) |
 | `POST tempo-extra/<id>` (`approva`) | decide una richiesta |
 | `POST telefoni/<id>/rimozione` | consente di disinstallare l'app dal telefono del figlio |
 | `DELETE telefoni/<id>` | toglie il telefono dall'elenco: credenziale, posizione e uso cancellati |

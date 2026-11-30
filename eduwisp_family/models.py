@@ -137,6 +137,28 @@ class PairingCode(models.Model):
         return f"Codice per {self.child}"
 
 
+class GuardianInvite(models.Model):
+    """Codice monouso con cui un familiare invita l'altro genitore a seguire il figlio."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="invites")
+    code_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    used_at = models.DateTimeField(null=True, blank=True)
+    used_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "invito di un familiare"
+        verbose_name_plural = "inviti dei familiari"
+
+    def __str__(self):
+        return f"Invito per {self.child}"
+
+
 class LastLocation(models.Model):
     """Solo l'ultima posizione: si sovrascrive, nessuno storico (ADR-0024)."""
 
@@ -212,6 +234,7 @@ class AlertKind(models.TextChoices):
     SILENZIO = "silent", "il telefono non comunica"
     RIMOZIONE = "removal", "il figlio chiede di disinstallare"
     TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
+    FAMILIARE = "guardian", "un familiare si è aggiunto"
 
 
 class Alert(models.Model):

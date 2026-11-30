@@ -19,6 +19,7 @@ from .models import (
     ChildGuardian,
     ExtraTimeRequest,
     FamilyDevice,
+    GuardianInvite,
     LastLocation,
     PairingCode,
     RequestStatus,
@@ -29,6 +30,7 @@ from .models import (
 CODICE_ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # senza 0/O, 1/I
 CODICE_LUNGHEZZA = 10
 CODICE_VALIDITA = timedelta(minutes=15)
+INVITO_VALIDITA = timedelta(hours=24)
 SILENZIO = timedelta(minutes=30)
 """Dopo quanto un telefono che non comunica fa scattare l'avviso."""
 PAUSA_MASSIMA = timedelta(hours=24)
@@ -75,6 +77,77 @@ def new_pairing_code(user, child, now=None):
         created_by=user,
     )
     return codice
+
+
+def _nuovo_codice():
+    return "".join(secrets.choice(CODICE_ALFABETO) for _ in range(CODICE_LUNGHEZZA))
+
+
+def _pulisci(codice):
+    return (codice or "").strip().upper().replace(" ", "").replace("-", "")
+
+
+def _nome(user):
+    return user.get_full_name() or user.get_username()
+
+
+def new_invite(user, child, now=None):
+    """Codice per l'altro genitore, valido 24 ore e una sola volta."""
+    now = now or timezone.now()
+    codice = _nuovo_codice()
+    GuardianInvite.objects.create(
+        child=child,
+        code_hash=hash_secret(codice),
+        expires_at=now + INVITO_VALIDITA,
+        created_by=user,
+    )
+    return codice
+
+
+@transaction.atomic
+def accept_invite(user, codice, now=None):
+    """L'altro genitore inserisce il codice: da qui vede e decide come il primo.
+
+    Gli altri familiari ricevono un avviso, così un codice finito nelle mani sbagliate non passa
+    inosservato; il figlio vede il nuovo nome nella notifica sempre visibile.
+    """
+    now = now or timezone.now()
+    invito = (
+        GuardianInvite.objects.select_for_update()
+        .filter(code_hash=hash_secret(_pulisci(codice)), used_at__isnull=True, expires_at__gt=now)
+        .select_related("child")
+        .first()
+    )
+    if invito is None:
+        raise PermissionDenied("Codice non valido o scaduto.")
+    child = invito.child
+    if ChildGuardian.objects.filter(child=child, user=user).exists():
+        raise ValidationError(f"Segui già {child.name}.")
+    invito.used_at, invito.used_by = now, user
+    invito.save(update_fields=["used_at", "used_by"])
+    ChildGuardian.objects.create(child=child, user=user)
+    Alert.objects.create(child=child, kind=AlertKind.FAMILIARE, detail=_nome(user)[:200])
+    _cambiate(child)
+    return child
+
+
+@transaction.atomic
+def leave(user, child):
+    """Il familiare smette di seguire il figlio. Nessuno può escludere un altro familiare.
+
+    Se era l'ultimo, il figlio e tutti i suoi dati si cancellano (minimizzazione).
+    """
+    ChildGuardian.objects.filter(child=child, user=user).delete()
+    if not child.guardians.exists():
+        child.delete()
+        return True
+    _cambiate(child)
+    return False
+
+
+def _cambiate(child):
+    """L'elenco dei familiari fa parte delle regole che il telefono mostra al figlio."""
+    Rules.objects.filter(child=child).update(version=F("version") + 1)
 
 
 def _app_list(value, campo):
@@ -359,4 +432,5 @@ def purge(now=None):
     limite = timezone.localdate(now) - timedelta(days=USO_GIORNI)
     a = UsageDay.objects.filter(day__lt=limite).delete()[0]
     b = PairingCode.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
-    return a + b
+    c = GuardianInvite.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
+    return a + b + c

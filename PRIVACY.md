@@ -4,14 +4,20 @@ Documento vivo: va aggiornato a ogni modifica che riguarda dati personali. Decis
 
 ## Dominio separato dalla scuola
 
-Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio lo crea il genitore. I ruoli della scuola non hanno accesso a questi dati. In produzione il server è un'istanza separata; la demo, con soli dati fittizi, usa la stessa installazione.
+Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio lo crea il genitore. **La scuola non vede mai posizione, mappe, uso del telefono né gli altri dati del controllo familiare**: sono uno strumento di sicurezza dei genitori. In concreto:
+
+- nessun ruolo della scuola ha accesso all'API dei familiari, e il «vedi come» dell'amministratore non vale qui;
+- nessun dato del controllo familiare compare nell'amministrazione di Django, neanche per chi amministra la piattaforma;
+- nginx non registra le tessere della mappa (rivelerebbero la zona) né le richieste dei telefoni dei figli;
+- in produzione il server è un'**istanza separata** e il ruolo Ansible rifiuta di installarlo con la scuola; la demo, con soli dati fittizi, usa la stessa installazione.
 
 ## Dati trattati
 
 | Dato | Finalità | Conservazione | Chi vi accede |
 |---|---|---|---|
 | Nome del figlio (scelto dal genitore) e data di nascita facoltativa | Riconoscere il figlio; la data serve solo per la maggiore età | Finché il familiare non lo elimina | Familiari collegati |
-| Familiari collegati (account) | Chi gestisce le regole | Come sopra | Familiari collegati |
+| Familiari collegati (account) | Chi gestisce le regole | Come sopra | Familiari collegati e il figlio (nomi nella notifica) |
+| Inviti per l'altro genitore (impronta del codice, chi l'ha creato e usato) | Aggiungere il secondo genitore | 24 ore, poi cancellati entro un giorno | Nessuno (solo verifica del codice) |
 | Telefono del figlio: modello, versione dell'app, impronta della credenziale, ultimo contatto, stato delle protezioni | Funzionamento e avvisi se il controllo viene disattivato | Finché il telefono è collegato | Familiari collegati |
 | **Ultima posizione** (latitudine, longitudine, precisione, ora) | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
 | Tempo d'uso per app e per giorno | Limiti di tempo e riepilogo, visibile anche al figlio | **30 giorni**, poi cancellato | Familiari collegati e il figlio |

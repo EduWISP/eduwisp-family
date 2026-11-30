@@ -306,6 +306,30 @@ class ConsentiRimozione(ParentView):
         return Response(_dispositivo(device, timezone.now()))
 
 
+class Invito(ParentView):
+    def post(self, request, pk):
+        codice = services.new_invite(request.user, self.child(pk))
+        return Response(
+            {
+                "codice": codice,
+                "valido_ore": int(services.INVITO_VALIDITA.total_seconds() // 3600),
+            },
+            status=201,
+        )
+
+
+class AccettaInvito(ParentView):
+    def post(self, request):
+        child = services.accept_invite(request.user, request.data.get("codice"))
+        return Response(_figlio(child, timezone.now(), dettaglio=True), status=201)
+
+
+class Esci(ParentView):
+    def post(self, request, pk):
+        cancellato = services.leave(request.user, self.child(pk))
+        return Response({"figlio_cancellato": cancellato})
+
+
 class Telefono(ParentView):
     def delete(self, request, pk):
         device = get_object_or_404(
