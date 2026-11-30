@@ -7,16 +7,20 @@ dell'istituto. La posizione è solo l'ultima (nessuno storico); il tempo d'uso s
 per [USO_GIORNI] giorni.
 """
 
+import json
 import uuid
 from datetime import date
 
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from eduwisp_users import cifratura
 
 MAGGIORE_ETA = 18
 USO_GIORNI = 30
 """Riepiloghi d'uso conservati, poi cancellati (minimizzazione)."""
+ACCESSI_GIORNI = 90
+"""Registro di chi ha visto la posizione, poi cancellato."""
 
 
 class Child(models.Model):
@@ -160,14 +164,16 @@ class GuardianInvite(models.Model):
 
 
 class LastLocation(models.Model):
-    """Solo l'ultima posizione: si sovrascrive, nessuno storico (ADR-0024)."""
+    """Solo l'ultima posizione: si sovrascrive, nessuno storico (ADR-0024).
+
+    Coordinate e precisione sono **cifrate** (ADR-0025): una copia del database senza la
+    chiave non dice dove si trova il figlio. Il valore cifrato è legato al telefono.
+    """
 
     device = models.OneToOneField(
         FamilyDevice, on_delete=models.CASCADE, primary_key=True, related_name="location"
     )
-    latitude = models.FloatField()
-    longitude = models.FloatField()
-    accuracy_m = models.PositiveIntegerField(null=True, blank=True)
+    data_encrypted = models.TextField(editable=False)
     taken_at = models.DateTimeField()
 
     class Meta:
@@ -176,6 +182,45 @@ class LastLocation(models.Model):
 
     def __str__(self):
         return f"Ultima posizione di {self.device}"
+
+    @staticmethod
+    def _contesto(device_id):
+        return f"eduwisp_family.LastLocation:{device_id}"
+
+    @classmethod
+    def scrivi(cls, device, lat, lon, accuracy_m, taken_at):
+        dati = json.dumps({"lat": lat, "lon": lon, "precisione": accuracy_m})
+        return cls.objects.update_or_create(
+            device=device,
+            defaults={
+                "data_encrypted": cifratura.cifra(dati, cls._contesto(device.pk)),
+                "taken_at": taken_at,
+            },
+        )[0]
+
+    def leggi(self):
+        """{"lat", "lon", "precisione"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto(self.device_id)))
+
+
+class LocationView(models.Model):
+    """Chi ha visto la posizione del figlio e quando (senza coordinate), per la trasparenza tra
+    familiari e per dimostrare il rispetto del GDPR. Conservato [ACCESSI_GIORNI] giorni."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="location_views")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    viewer_name = models.CharField(max_length=150)
+    viewed_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        verbose_name = "accesso alla posizione"
+        verbose_name_plural = "accessi alla posizione"
+        ordering = ["-viewed_at"]
+
+    def __str__(self):
+        return f"{self.viewer_name} ha visto la posizione di {self.child}"
 
 
 class UsageDay(models.Model):

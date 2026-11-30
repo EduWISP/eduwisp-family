@@ -9,6 +9,9 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 - nessun ruolo della scuola ha accesso all'API dei familiari, e il «vedi come» dell'amministratore non vale qui;
 - nessun dato del controllo familiare compare nell'amministrazione di Django, neanche per chi amministra la piattaforma;
 - nginx non registra le tessere della mappa (rivelerebbero la zona) né le richieste dei telefoni dei figli;
+- **verifica in due passaggi obbligatoria** (TOTP, ADR-0025) per i familiari: con la sola password non si vede il figlio;
+- la posizione è **cifrata** nel database (AES-256-GCM, chiave fuori dal database): una copia del database non dice dove si trova il figlio;
+- si registra **chi ha visto la posizione e quando**, senza coordinate: lo vedono i familiari, si cancella dopo 90 giorni;
 - in produzione il server è un'**istanza separata** e il ruolo Ansible rifiuta di installarlo con la scuola; la demo, con soli dati fittizi, usa la stessa installazione.
 
 ## Dati trattati
@@ -19,7 +22,8 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 | Familiari collegati (account) | Chi gestisce le regole | Come sopra | Familiari collegati e il figlio (nomi nella notifica) |
 | Inviti per l'altro genitore (impronta del codice, chi l'ha creato e usato) | Aggiungere il secondo genitore | 24 ore, poi cancellati entro un giorno | Nessuno (solo verifica del codice) |
 | Telefono del figlio: modello, versione dell'app, impronta della credenziale, ultimo contatto, stato delle protezioni | Funzionamento e avvisi se il controllo viene disattivato | Finché il telefono è collegato | Familiari collegati |
-| **Ultima posizione** (latitudine, longitudine, precisione, ora) | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
+| Registro degli accessi alla posizione (chi, quando; niente coordinate) | Trasparenza tra familiari, rispetto del GDPR | 90 giorni | Familiari collegati |
+| **Ultima posizione** (latitudine, longitudine, precisione, ora), **cifrata** | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
 | Tempo d'uso per app e per giorno | Limiti di tempo e riepilogo, visibile anche al figlio | **30 giorni**, poi cancellato | Familiari collegati e il figlio |
 | Regole, blocchi temporanei, richieste di tempo extra con nota | Applicare le regole | Finché il figlio esiste | Familiari collegati e il figlio |
 | Avvisi (protezione disattivata, telefono silenzioso, richiesta di disinstallare) | Proteggere il controllo scelto dal genitore | Finché il familiare non li cancella | Familiari collegati |

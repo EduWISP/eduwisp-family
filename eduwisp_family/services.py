@@ -12,6 +12,7 @@ from django.utils import timezone
 from eduwisp_devices.secrets import check_secret, hash_secret, new_secret
 
 from .models import (
+    ACCESSI_GIORNI,
     USO_GIORNI,
     Alert,
     AlertKind,
@@ -21,6 +22,7 @@ from .models import (
     FamilyDevice,
     GuardianInvite,
     LastLocation,
+    LocationView,
     PairingCode,
     RequestStatus,
     Rules,
@@ -348,10 +350,7 @@ def report(device, data, now=None):
             raise ValidationError("posizione: lat e lon numerici.") from None
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ValidationError("posizione fuori scala.")
-        LastLocation.objects.update_or_create(
-            device=device,
-            defaults={"latitude": lat, "longitude": lon, "accuracy_m": precisione, "taken_at": now},
-        )
+        LastLocation.scrivi(device, lat, lon, precisione, now)
     elif not device.location_allowed(oggi):
         LastLocation.objects.filter(device=device).delete()
 
@@ -433,4 +432,21 @@ def purge(now=None):
     a = UsageDay.objects.filter(day__lt=limite).delete()[0]
     b = PairingCode.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
     c = GuardianInvite.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
-    return a + b + c
+    d = LocationView.objects.filter(viewed_at__lt=now - timedelta(days=ACCESSI_GIORNI)).delete()[0]
+    return a + b + c + d
+
+
+ACCESSO_INTERVALLO = timedelta(minutes=10)
+
+
+def record_location_view(user, child, now=None):
+    """Registra che ``user`` ha visto la posizione di ``child`` (al più una riga ogni
+    [ACCESSO_INTERVALLO], perché l'app si aggiorna da sola ogni minuto)."""
+    now = now or timezone.now()
+    if LocationView.objects.filter(
+        child=child, user=user, viewed_at__gt=now - ACCESSO_INTERVALLO
+    ).exists():
+        return
+    LocationView.objects.create(
+        child=child, user=user, viewer_name=_nome(user)[:150], viewed_at=now
+    )

@@ -31,3 +31,5 @@ jobs:
       - run: ruff check . && ruff format --check .
       - run: python -m django makemigrations --check --dry-run --settings=tests.settings --pythonpath=.
       - run: pytest -q
+      # Vulnerabilità note nelle dipendenze installate
+      - run: pip install pip-audit && pip-audit --skip-editable
