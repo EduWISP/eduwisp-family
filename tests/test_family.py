@@ -167,6 +167,17 @@ def test_rimozione_solo_con_il_familiare(famiglia):
     assert tel.get(P + "telefono/regole").json()["rimozione_consentita"] is True
 
 
+def test_togliere_un_telefono(famiglia):
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    tel.post(P + "telefono/stato", {"posizione": {"lat": 1, "lon": 2}}, format="json")
+    _, api_altro = familiare("altro")
+    assert api_altro.delete(f"{P}telefoni/{device.pk}").status_code == 404
+    assert famiglia["api"].delete(f"{P}telefoni/{device.pk}").status_code == 204
+    assert not FamilyDevice.objects.exists() and not LastLocation.objects.exists()
+    # La credenziale del telefono non vale più
+    assert tel.get(P + "telefono/regole").status_code in (401, 403)
+
+
 def test_tempo_extra_e_pausa(famiglia):
     api = famiglia["api"]
     tel, _ = telefono(api, famiglia["figlio"])

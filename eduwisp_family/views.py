@@ -306,6 +306,15 @@ class ConsentiRimozione(ParentView):
         return Response(_dispositivo(device, timezone.now()))
 
 
+class Telefono(ParentView):
+    def delete(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.forget_device(request.user, device)
+        return Response(status=204)
+
+
 class AvvisiLetti(ParentView):
     def post(self, request, pk):
         child = self.child(pk)

@@ -160,6 +160,12 @@ def confirm_removal(user, device, now=None):
     return device
 
 
+def forget_device(user, device):
+    """Il familiare toglie un telefono dall'elenco: credenziale, posizione e uso spariscono."""
+    child_for(user, device.child_id)
+    device.delete()
+
+
 # --- Telefono del figlio ----------------------------------------------------
 
 
