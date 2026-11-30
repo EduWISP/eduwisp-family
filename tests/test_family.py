@@ -12,7 +12,7 @@ from eduwisp_api.models import AppToken
 from rest_framework.test import APIClient
 
 from eduwisp_family import services
-from eduwisp_family.models import Alert, AlertKind, FamilyDevice, LastLocation, UsageDay
+from eduwisp_family.models import Alert, AlertKind, Child, FamilyDevice, LastLocation, UsageDay
 
 P = "/api/family/v1/"
 pytestmark = pytest.mark.django_db
@@ -178,6 +178,60 @@ def test_togliere_un_telefono(famiglia):
     assert tel.get(P + "telefono/regole").status_code in (401, 403)
 
 
+def test_secondo_genitore_con_invito(famiglia):
+    api = famiglia["api"]
+    f = famiglia["figlio"]
+    tel, _ = telefono(api, f)
+    r = api.post(f"{P}figli/{f}/invito")
+    assert r.status_code == 201 and r.json()["valido_ore"] == 24
+    codice = r.json()["codice"]
+    padre, api_padre = familiare("padre")
+    # Prima dell'invito il padre non vede niente
+    assert api_padre.get(f"{P}figli/{f}").status_code == 404
+    r = api_padre.post(P + "inviti/accetta", {"codice": codice.lower()}, format="json")
+    assert r.status_code == 201 and r.json()["nome"] == "Luca"
+    # Ora vede e decide come la madre; il figlio vede il nuovo nome
+    assert api_padre.get(f"{P}figli/{f}").status_code == 200
+    assert api_padre.post(f"{P}figli/{f}/pausa", {"minuti": 10}, format="json").status_code == 200
+    assert tel.get(P + "telefono/regole").json()["familiari"] == ["madre", "padre"]
+    # La madre riceve l'avviso
+    avvisi = api.get(f"{P}figli/{f}").json()["avvisi"]
+    assert [(a["tipo"], a["dettaglio"]) for a in avvisi] == [("guardian", "padre")]
+    # Il codice vale una sola volta
+    _, api_altro = familiare("altro")
+    assert (
+        api_altro.post(P + "inviti/accetta", {"codice": codice}, format="json").status_code == 403
+    )
+    assert api_altro.get(f"{P}figli/{f}").status_code == 404
+
+
+def test_invito_scaduto_o_gia_familiare(famiglia):
+    child = services.children_for(famiglia["madre"]).get()
+    vecchio = services.new_invite(famiglia["madre"], child, now=timezone.now() - timedelta(days=2))
+    _, api_padre = familiare("padre")
+    assert (
+        api_padre.post(P + "inviti/accetta", {"codice": vecchio}, format="json").status_code == 403
+    )
+    nuovo = famiglia["api"].post(f"{P}figli/{famiglia['figlio']}/invito").json()["codice"]
+    r = famiglia["api"].post(P + "inviti/accetta", {"codice": nuovo}, format="json")
+    assert r.status_code == 400  # la madre segue già Luca
+
+
+def test_uscire_senza_escludere_gli_altri(famiglia):
+    api = famiglia["api"]
+    f = famiglia["figlio"]
+    codice = api.post(f"{P}figli/{f}/invito").json()["codice"]
+    _, api_padre = familiare("padre")
+    api_padre.post(P + "inviti/accetta", {"codice": codice}, format="json")
+    # La madre esce: il padre continua, i dati restano
+    assert api.post(f"{P}figli/{f}/esci").json() == {"figlio_cancellato": False}
+    assert api.get(f"{P}figli/{f}").status_code == 404
+    assert api_padre.get(f"{P}figli/{f}").status_code == 200
+    # Esce anche l'ultimo: figlio e dati cancellati
+    assert api_padre.post(f"{P}figli/{f}/esci").json() == {"figlio_cancellato": True}
+    assert not Child.objects.exists()
+
+
 def test_tempo_extra_e_pausa(famiglia):
     api = famiglia["api"]
     tel, _ = telefono(api, famiglia["figlio"])
@@ -235,6 +289,7 @@ def test_sola_lettura_per_la_demo(famiglia):
     demo, api_demo = familiare("demo")
     demo.groups.add(Group.objects.create(name="sola-lettura"))
     assert api_demo.post(P + "figli", {"nome": "X"}, format="json").status_code == 403
+    assert api_demo.post(P + "inviti/accetta", {"codice": "X"}, format="json").status_code == 403
 
 
 def test_pulizia_uso_vecchio(famiglia):
