@@ -212,6 +212,9 @@ def _regole(r):
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
         "app_bloccate": r.blocked_apps,
+        "solo_scelte": r.only_chosen,
+        "app_scelte": r.chosen_apps,
+        "approva_nuove": r.approve_new,
         "limiti_app": r.app_limits,
         "sempre_consentite": r.always_allowed,
         "pausa_fino": r.pause_until.isoformat()
@@ -242,6 +245,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
             },
             "uso": _uso(child, 7, oggi),
             "app_installate": services.installed_apps(child),
+            "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
                     "id": r.pk,
@@ -319,6 +323,16 @@ class Codice(ParentView):
 class RegoleFiglio(ParentView):
     def put(self, request, pk):
         r = services.set_rules(self.child(pk), request.data)
+        return Response(_regole(r))
+
+
+class NuovaApp(ParentView):
+    def post(self, request, pk):
+        if "minuti" not in request.data:
+            raise ValidationError("Minuti: 0 per bloccare, null per lasciarla libera.")
+        r = services.decide_new_app(
+            self.child(pk), request.data.get("pacchetto"), request.data["minuti"]
+        )
         return Response(_regole(r))
 
 

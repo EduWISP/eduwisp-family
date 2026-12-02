@@ -78,6 +78,12 @@ class Rules(models.Model):
     bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
     bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
     blocked_apps = models.JSONField("app bloccate", default=list, blank=True)
+    # Con «solo le scelte» tutto è bloccato, anche le app nuove, tranne queste e quelle a tempo.
+    only_chosen = models.BooleanField("solo le app scelte", default=False)
+    chosen_apps = models.JSONField("app scelte", default=list, blank=True)
+    # In partenza tutto è libero, ma un'app installata dopo il collegamento va approvata.
+    approve_new = models.BooleanField("approva le app nuove", default=True)
+    approved_apps = models.JSONField("app già viste o approvate", default=list, blank=True)
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
@@ -127,6 +133,8 @@ class FamilyDevice(models.Model):
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
     # Solo l'elenco attuale, {pacchetto: nome}: si sovrascrive, nessuno storico.
     installed_apps = models.JSONField("app installate", default=dict, blank=True)
+    # Primo elenco ricevuto: quelle app c'erano già e sono approvate.
+    apps_baseline = models.BooleanField(default=False, editable=False)
     location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
     live_until = models.DateTimeField(null=True, blank=True, editable=False)
     daily_limit_minutes = models.PositiveIntegerField(
@@ -317,6 +325,7 @@ class AlertKind(models.TextChoices):
     SILENZIO = "silent", "il telefono non comunica"
     RIMOZIONE = "removal", "il figlio chiede di disinstallare"
     TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
+    NUOVA_APP = "new_app", "nuova app da approvare"
     FAMILIARE = "guardian", "un familiare si è aggiunto"
 
 

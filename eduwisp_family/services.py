@@ -190,6 +190,20 @@ def set_rules(child, data):
         raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
     if "app_bloccate" in data:
         r.blocked_apps = _app_list(data["app_bloccate"], "App bloccate")
+    if "solo_scelte" in data:
+        if not isinstance(data["solo_scelte"], bool):
+            raise ValidationError("Solo le app scelte: vero o falso.")
+        r.only_chosen = data["solo_scelte"]
+    if "approva_nuove" in data:
+        if not isinstance(data["approva_nuove"], bool):
+            raise ValidationError("Approva le app nuove: vero o falso.")
+        if data["approva_nuove"] and not r.approve_new:
+            # Riaccendendola, le app arrivate nel frattempo non si bloccano tutte insieme.
+            presenti = {p for d in child.devices.all() for p in d.installed_apps}
+            r.approved_apps = sorted(set(r.approved_apps) | presenti)
+        r.approve_new = data["approva_nuove"]
+    if "app_scelte" in data:
+        r.chosen_apps = _app_list(data["app_scelte"], "App scelte")
     if "sempre_consentite" in data:
         r.always_allowed = _app_list(data["sempre_consentite"], "App sempre consentite")
     if "limiti_app" in data:
@@ -452,6 +466,10 @@ def rules_for_device(device, now=None):
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
         "app_bloccate": r.blocked_apps,
+        "solo_scelte": r.only_chosen,
+        "app_scelte": r.chosen_apps,
+        # null: nessuna approvazione richiesta, o elenco di partenza non ancora ricevuto.
+        "app_approvate": r.approved_apps if r.approve_new and device.apps_baseline else None,
         "limiti_app": r.app_limits,
         "sempre_consentite": r.always_allowed,
         "pausa_fino": r.pause_until.isoformat() if r.pause_until and r.pause_until > now else None,
@@ -476,6 +494,54 @@ def _app_installate(value):
         except (KeyError, TypeError, AttributeError):
             raise ValidationError("app: pacchetto e nome.") from None
     return app
+
+
+def _aggiorna_app(device, app):
+    """Elenco nuovo del dispositivo: il primo fa da base, dopo le app mai viste si segnalano."""
+    r = Rules.objects.select_for_update().get(child=device.child)
+    viste = set(r.approved_apps)
+    if not device.apps_baseline:
+        r.approved_apps = sorted(viste | set(app))[:2000]
+        r.version += 1
+        r.save(update_fields=["approved_apps", "version", "updated_at"])
+    elif r.approve_new:
+        for pacchetto, nome in app.items():
+            if pacchetto not in viste and pacchetto not in device.installed_apps:
+                _alert(device, AlertKind.NUOVA_APP, nome)
+    device.installed_apps = app
+    device.apps_baseline = True
+    device.save(update_fields=["installed_apps", "apps_baseline"])
+
+
+def apps_to_approve(child):
+    """App installate dopo il collegamento e non ancora decise dal familiare."""
+    if not child.rules.approve_new:
+        return []
+    viste = set(child.rules.approved_apps)
+    return [a for a in installed_apps(child) if a["pacchetto"] not in viste]
+
+
+@transaction.atomic
+def decide_new_app(child, package, minutes):
+    """Nuova app: libera (``None``), bloccata (0) o con un tempo al giorno."""
+    if not isinstance(package, str) or not 0 < len(package) <= 255:
+        raise ValidationError("App non valida.")
+    if minutes is not None and (type(minutes) is not int or not 0 <= minutes <= 24 * 60):
+        raise ValidationError("Minuti tra 0 e 1440, oppure nessuno.")
+    r = Rules.objects.select_for_update().get(child=child)
+    r.approved_apps = sorted(set(r.approved_apps) | {package})
+    r.blocked_apps = sorted(
+        set(r.blocked_apps) - {package} | ({package} if minutes == 0 else set())
+    )
+    r.chosen_apps = sorted(
+        set(r.chosen_apps) - {package} | ({package} if minutes is None else set())
+    )
+    r.app_limits = {k: v for k, v in r.app_limits.items() if k != package}
+    if minutes:
+        r.app_limits[package] = minutes
+    r.version += 1
+    r.save()
+    return r
 
 
 def installed_apps(child):
@@ -533,8 +599,7 @@ def report(device, data, now=None):
         LastLocation.objects.filter(device=device).delete()
 
     if "app" in data:
-        device.installed_apps = _app_installate(data["app"])
-        device.save(update_fields=["installed_apps"])
+        _aggiorna_app(device, _app_installate(data["app"]))
 
     uso = data.get("uso") or []
     if not isinstance(uso, list):

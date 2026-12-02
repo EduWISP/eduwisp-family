@@ -478,3 +478,52 @@ def test_posizione_in_tempo_reale(famiglia):
     assert api.post(url).status_code == 400
     _, estraneo = familiare("estraneo")
     assert estraneo.post(url).status_code == 404
+
+
+def test_solo_le_app_scelte(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    url = f"{P}figli/{figlio}/regole"
+    assert tel.get(P + "telefono/regole").json()["solo_scelte"] is False
+    r = api.put(url, {"solo_scelte": True, "app_scelte": ["com.b", "com.a"]}, format="json")
+    assert r.json()["solo_scelte"] is True
+    regole = tel.get(P + "telefono/regole").json()
+    assert regole["solo_scelte"] is True and regole["app_scelte"] == ["com.a", "com.b"]
+    assert api.put(url, {"solo_scelte": "si"}, format="json").status_code == 400
+
+
+def test_app_nuove_da_approvare(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+
+    def installate(*nomi):
+        app = [{"pacchetto": f"com.{n}", "nome": n} for n in nomi]
+        return tel.post(P + "telefono/stato", {"app": app}, format="json").json()
+
+    assert tel.get(P + "telefono/regole").json()["app_approvate"] is None
+    # Quelle già presenti restano libere.
+    assert installate("libro", "video")["app_approvate"] == ["com.libro", "com.video"]
+    assert api.get(f"{P}figli/{figlio}").json()["app_da_approvare"] == []
+    installate("libro", "video", "gioco")
+    installate("libro", "video", "gioco")
+    scheda = api.get(f"{P}figli/{figlio}").json()
+    assert [a["nome"] for a in scheda["app_da_approvare"]] == ["gioco"]
+    avvisi = Alert.objects.filter(kind=AlertKind.NUOVA_APP)
+    assert [a.detail for a in avvisi] == ["gioco"]  # uno solo, non a ogni invio
+    url = f"{P}figli/{figlio}/app-nuova"
+    assert api.post(url, {"pacchetto": "com.gioco"}, format="json").status_code == 400
+    r = api.post(url, {"pacchetto": "com.gioco", "minuti": 30}, format="json").json()
+    assert r["limiti_app"] == {"com.gioco": 30}
+    r = api.post(url, {"pacchetto": "com.gioco", "minuti": 0}, format="json").json()
+    assert r["app_bloccate"] == ["com.gioco"] and r["limiti_app"] == {}
+    r = api.post(url, {"pacchetto": "com.gioco", "minuti": None}, format="json").json()
+    assert r["app_bloccate"] == []
+    assert "com.gioco" in tel.get(P + "telefono/regole").json()["app_approvate"]
+    _, estraneo = familiare("estraneo")
+    assert estraneo.post(url, {"pacchetto": "x", "minuti": 0}, format="json").status_code == 404
+    # Spenta non blocca; riaccesa, ciò che c'è già non si blocca tutto insieme.
+    regole = f"{P}figli/{figlio}/regole"
+    api.put(regole, {"approva_nuove": False}, format="json")
+    assert installate("libro", "chat")["app_approvate"] is None
+    api.put(regole, {"approva_nuove": True}, format="json")
+    assert api.get(f"{P}figli/{figlio}").json()["app_da_approvare"] == []

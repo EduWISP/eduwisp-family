@@ -29,7 +29,7 @@ Credenziale `Authorization: Bearer <telefono>.<segreto>`, ottenuta con il codice
 | `POST telefono/rimozione` | — | regole; avviso ai familiari |
 | `POST telefono/consenso-posizione` | `consenso` | solo dai 18 anni, altrimenti 403 |
 
-Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`, `giorno`, `tempo_extra_app`, `limite_dispositivo`, `uso_altri`.
+Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `solo_scelte`, `app_scelte`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`, `giorno`, `tempo_extra_app`, `limite_dispositivo`, `uso_altri`.
 
 `uso_altri` sono i secondi di oggi sugli altri dispositivi del figlio: il limite giornaliero vale sul totale. `tempo_extra_app` è `{app: [{"da": secondi, "minuti": n}]}`: quei minuti partono da `da` secondi di uso, valgono anche a tempo finito e non contano nel totale e aprono a tempo anche un'app bloccata; notte e pausa restano. Extra e uso valgono solo per `giorno`.
 
@@ -47,6 +47,7 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `GET figli/<id>` | telefoni con posizione e protezioni, regole, uso degli ultimi 7 giorni, richieste, avvisi |
 | `POST figli/<id>/codice` | codice di collegamento, valido 15 minuti |
 | `PUT figli/<id>/regole` | aggiorna solo i campi presenti |
+| `POST figli/<id>/app-nuova` (`pacchetto`, `minuti`: null libera, 0 bloccata) | decide un'app nuova; il telefono blocca quelle fuori da `app_approvate` |
 | `PUT figli/<id>/pin` (`impronta`: `v2:<giri>:<sale>:<hash>`) | PIN del genitore, mai in chiaro; i dispositivi lo ricevono in `pin` |
 | `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
