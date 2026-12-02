@@ -23,8 +23,8 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 | Inviti per l'altro genitore (impronta del codice, chi l'ha creato e usato) | Aggiungere il secondo genitore | 24 ore, poi cancellati entro un giorno | Nessuno (solo verifica del codice) |
 | Telefono del figlio: modello, versione dell'app, impronta della credenziale, ultimo contatto, stato delle protezioni | Funzionamento e avvisi se il controllo viene disattivato | Finché il telefono è collegato | Familiari collegati |
 | Registro degli accessi alla posizione (chi, quando; niente coordinate) | Trasparenza tra familiari, rispetto del GDPR | 90 giorni | Familiari collegati |
-| **Ultima posizione** (latitudine, longitudine, precisione, ora), **cifrata** | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
-| Tempo d'uso per app e per giorno | Limiti di tempo e riepilogo, visibile anche al figlio | **30 giorni**, poi cancellato | Familiari collegati e il figlio |
+| **Ultima posizione** (latitudine, longitudine, precisione, ora), **cifrata** | Vedere dove si trova ora il figlio | **Solo l'ultima, sovrascritta**; cancellata se il familiare la spegne per quel dispositivo (sui tablet parte spenta) o se il maggiorenne revoca il consenso | Familiari collegati e il figlio sul suo telefono |
+| Tempo d'uso per app e per giorno | Limiti di tempo e riepilogo, visibile anche al figlio; il totale di oggi per app passa agli altri suoi dispositivi collegati | **30 giorni**, poi cancellato | Familiari collegati e il figlio |
 | Regole, blocchi temporanei, richieste di tempo extra con nota | Applicare le regole | Finché il figlio esiste | Familiari collegati e il figlio |
 | Avvisi (protezione disattivata, telefono silenzioso, richiesta di disinstallare) | Proteggere il controllo scelto dal genitore | Finché il familiare non li cancella | Familiari collegati |
 

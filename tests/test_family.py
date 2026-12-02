@@ -330,3 +330,90 @@ def test_pulizia_uso_vecchio(famiglia):
     UsageDay.objects.create(device=device, day=date(2020, 1, 1), package="x", seconds=10)
     assert services.purge() >= 1
     assert not UsageDay.objects.filter(day=date(2020, 1, 1)).exists()
+
+
+def _usa(tel, **secondi):
+    uso = [{"pacchetto": f"com.example.{k}", "nome": k, "secondi": v} for k, v in secondi.items()]
+    return tel.post(P + "telefono/stato", {"uso": uso}, format="json").json()
+
+
+def test_tempo_totale_tra_dispositivi(famiglia):
+    uno, d1 = telefono(famiglia["api"], famiglia["figlio"])
+    due, _ = telefono(famiglia["api"], famiglia["figlio"])
+    _usa(uno, video=600)
+    regole = _usa(due, video=300, gioco=60)
+    assert regole["uso_altri"] == {"com.example.video": 600}
+    altri = uno.get(P + "telefono/regole").json()["uso_altri"]
+    assert altri == {"com.example.video": 300, "com.example.gioco": 60}
+    url = f"{P}telefoni/{d1.pk}"
+    r = famiglia["api"].put(url, {"limite_giornaliero": 45}, format="json")
+    assert r.status_code == 200 and r.json()["limite_giornaliero"] == 45
+    assert uno.get(P + "telefono/regole").json()["limite_dispositivo"] == 45
+    assert due.get(P + "telefono/regole").json()["limite_dispositivo"] is None
+    assert famiglia["api"].put(url, {"limite_giornaliero": -1}, format="json").status_code == 400
+    _, estraneo = familiare("estraneo")
+    assert estraneo.put(url, {"posizione": True}, format="json").status_code == 404
+
+
+def test_tempo_extra_per_singola_app(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    _usa(tel, video=1800)
+    url = f"{P}figli/{figlio}/tempo-extra"
+    video = {"pacchetto": "com.example.video", "nome": "Video"}
+    assert api.post(url, video | {"minuti": 15}, format="json").status_code == 201
+    # Il secondo extra si aggiunge in coda al primo, senza sovrapporsi.
+    assert api.post(url, video | {"minuti": 10}, format="json").status_code == 201
+    regole = tel.get(P + "telefono/regole").json()
+    assert regole["tempo_extra_oggi"] == 0
+    assert regole["tempo_extra_app"] == {
+        "com.example.video": [{"da": 1800, "minuti": 15}, {"da": 2700, "minuti": 10}]
+    }
+    assert api.get(f"{P}figli/{figlio}").json()["tempo_extra_app"] == {"com.example.video": 25}
+    for minuti in (0, 241, "15", True, None):
+        assert api.post(url, video | {"minuti": minuti}, format="json").status_code == 400
+    _, estraneo = familiare("estraneo")
+    assert estraneo.post(url, video | {"minuti": 15}, format="json").status_code == 404
+    # Un'app bloccata resta bloccata.
+    api.put(f"{P}figli/{figlio}/regole", {"app_bloccate": ["com.example.video"]}, format="json")
+    assert api.post(url, video | {"minuti": 15}, format="json").status_code == 400
+
+
+def test_figlio_chiede_tempo_per_una_app(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    _usa(tel, gioco=600)
+    dati = {"minuti": 30, "pacchetto": "com.example.gioco", "nome": "Gioco"}
+    r = tel.post(P + "telefono/tempo-extra", dati, format="json")
+    assert r.status_code == 201
+    assert tel.post(P + "telefono/tempo-extra", dati, format="json").status_code == 400
+    assert tel.post(P + "telefono/tempo-extra", {"minuti": 15}, format="json").status_code == 201
+    scheda = api.get(f"{P}figli/{figlio}").json()
+    assert {x["nome"] for x in scheda["richieste"]} == {"Gioco", ""}
+    decisione = f"{P}tempo-extra/{r.json()['richiesta']}"
+    assert api.post(decisione, {"approva": True}, format="json").status_code == 200
+    assert api.post(decisione, {"approva": True}, format="json").status_code == 400
+    extra = tel.get(P + "telefono/regole").json()["tempo_extra_app"]
+    assert extra == {"com.example.gioco": [{"da": 600, "minuti": 30}]}
+
+
+def test_posizione_per_dispositivo(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    codice = api.post(f"{P}figli/{figlio}/codice").json()["codice"]
+    r = APIClient().post(
+        P + "telefono/collega", {"codice": codice, "tipo": "tablet"}, format="json"
+    )
+    tablet = APIClient()
+    tablet.credentials(HTTP_AUTHORIZATION="Bearer " + r.json()["token"])
+    stato = {"posizione": {"lat": 40.66, "lon": 16.6}, "protezioni": {"location": False}}
+    # Sul tablet parte spenta: niente posizione salvata e nessun falso avviso.
+    assert tablet.post(P + "telefono/stato", stato, format="json").json()["posizione"] is False
+    assert not LastLocation.objects.exists() and not Alert.objects.exists()
+    url = f"{P}telefoni/{r.json()['telefono']}"
+    assert api.put(url, {"posizione": True}, format="json").json()["posizione_attiva"] is True
+    stato["protezioni"]["location"] = True
+    assert tablet.post(P + "telefono/stato", stato, format="json").json()["posizione"] is True
+    assert LastLocation.objects.count() == 1
+    # Spenta di nuovo: l'ultima posizione si cancella subito.
+    api.put(url, {"posizione": False}, format="json")
+    assert not LastLocation.objects.exists()

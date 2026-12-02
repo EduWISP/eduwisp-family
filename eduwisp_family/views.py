@@ -91,6 +91,7 @@ class Collega(_Base):
             request.data.get("codice"),
             request.data.get("modello", ""),
             request.data.get("versione", ""),
+            request.data.get("tipo", ""),
         )
         return Response(
             {"telefono": str(device.pk), "token": token, "figlio": device.child.name}, status=201
@@ -111,7 +112,11 @@ class Stato(DeviceView):
 class TempoExtra(DeviceView):
     def post(self, request):
         r = services.request_extra(
-            request.auth, request.data.get("minuti"), request.data.get("nota", "")
+            request.auth,
+            request.data.get("minuti"),
+            request.data.get("nota", ""),
+            request.data.get("pacchetto", ""),
+            request.data.get("nome", ""),
         )
         return Response({"richiesta": r.pk, "stato": r.status}, status=201)
 
@@ -165,6 +170,9 @@ def _dispositivo(d, now, chi=None):
     return {
         "id": str(d.pk),
         "modello": d.model,
+        "tipo": d.kind,
+        "posizione_attiva": d.location_enabled,
+        "limite_giornaliero": d.daily_limit_minutes,
         "versione": d.app_version,
         "collegato_il": d.paired_at.isoformat(),
         "ultimo_contatto": d.last_seen_at.isoformat() if d.last_seen_at else None,
@@ -221,11 +229,17 @@ def _figlio(child, now, dettaglio=False, chi=None):
         dati |= {
             "regole": _regole(child.rules),
             "tempo_extra_oggi": services.extra_minutes_today(child, now),
+            "tempo_extra_app": {
+                p: sum(e["minuti"] for e in extra)
+                for p, extra in services.extra_apps_today(child, now).items()
+            },
             "uso": _uso(child, 7, oggi),
             "richieste": [
                 {
                     "id": r.pk,
                     "minuti": r.minutes,
+                    "pacchetto": r.package,
+                    "nome": r.app_name,
                     "nota": r.note,
                     "stato": r.status,
                     "il": r.created_at.isoformat(),
@@ -306,6 +320,18 @@ class Pausa(ParentView):
         return Response(_regole(r))
 
 
+class ConcediTempoExtra(ParentView):
+    def post(self, request, pk):
+        e = services.grant_extra(
+            request.user,
+            self.child(pk),
+            request.data.get("minuti"),
+            request.data.get("pacchetto", ""),
+            request.data.get("nome", ""),
+        )
+        return Response({"richiesta": e.pk, "stato": e.status}, status=201)
+
+
 class DecidiTempoExtra(ParentView):
     def post(self, request, pk):
         richiesta = get_object_or_404(
@@ -349,6 +375,13 @@ class Esci(ParentView):
 
 
 class Telefono(ParentView):
+    def put(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.set_device(request.user, device, request.data)
+        return Response(_dispositivo(device, timezone.now()))
+
     def delete(self, request, pk):
         device = get_object_or_404(
             FamilyDevice, pk=pk, child__in=services.children_for(request.user)

@@ -92,17 +92,29 @@ class Rules(models.Model):
         return f"Regole di {self.child}"
 
 
+class DeviceKind(models.TextChoices):
+    TELEFONO = "phone", "telefono"
+    TABLET = "tablet", "tablet"
+
+
 class FamilyDevice(models.Model):
-    """Telefono del figlio collegato con un codice (ADR-0024)."""
+    """Telefono o tablet personale del figlio, collegato con un codice (ADR-0024)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="devices")
+    kind = models.CharField(
+        "tipo", max_length=10, choices=DeviceKind.choices, default=DeviceKind.TELEFONO
+    )
     model = models.CharField("modello", max_length=64, blank=True)
     app_version = models.CharField("versione dell'app", max_length=32, blank=True)
     secret_hash = models.CharField(max_length=64, editable=False)
     paired_at = models.DateTimeField("collegato il", auto_now_add=True)
     last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
+    location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
+    daily_limit_minutes = models.PositiveIntegerField(
+        "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True
+    )
     location_consent = models.BooleanField(
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
@@ -118,8 +130,11 @@ class FamilyDevice(models.Model):
         return f"{self.model or 'Telefono'} di {self.child}"
 
     def location_allowed(self, today=None):
-        """Sotto i 18 anni sempre (visibile al figlio); dopo solo con il suo consenso."""
-        return not self.child.is_adult(today) or self.location_consent is True
+        """Solo se il familiare la tiene accesa su questo dispositivo (sempre visibile al
+        figlio); dai 18 anni serve anche il consenso del ragazzo."""
+        return self.location_enabled and (
+            not self.child.is_adult(today) or self.location_consent is True
+        )
 
 
 class PairingCode(models.Model):
@@ -250,11 +265,17 @@ class RequestStatus(models.TextChoices):
 
 
 class ExtraTimeRequest(models.Model):
-    """Richiesta di tempo extra dal figlio, decisa da un familiare."""
+    """Tempo extra: chiesto dal figlio e deciso da un familiare, o concesso direttamente.
+
+    Con [package] vale solo per quell'app, a partire da [start_seconds] di uso di oggi.
+    """
 
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="extra_requests")
     device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
     minutes = models.PositiveIntegerField()
+    package = models.CharField("solo per l'app", max_length=255, blank=True)
+    app_name = models.CharField("nome dell'app", max_length=100, blank=True)
+    start_seconds = models.PositiveIntegerField(null=True, blank=True, editable=False)
     note = models.CharField(max_length=200, blank=True)
     status = models.CharField(
         max_length=10, choices=RequestStatus.choices, default=RequestStatus.IN_ATTESA

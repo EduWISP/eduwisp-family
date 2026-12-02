@@ -21,14 +21,16 @@ Credenziale `Authorization: Bearer <telefono>.<segreto>`, ottenuta con il codice
 
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
-| `POST telefono/collega` | `codice`, `modello`, `versione` | 201: `telefono`, `token` (una sola volta), `figlio` |
+| `POST telefono/collega` | `codice`, `modello`, `versione`, `tipo` (`phone` o `tablet`) | 201: `telefono`, `token` (una sola volta), `figlio` |
 | `GET telefono/regole` | — | regole da applicare (vedi sotto) |
 | `POST telefono/stato` | `posizione` (`lat`, `lon`, `precisione`), `uso` (`pacchetto`, `nome`, `secondi` di oggi), `protezioni` (`admin`, `accessibility`, `location`, `usage_access`, `notification`: sì/no), `versione` | regole aggiornate |
-| `POST telefono/tempo-extra` | `minuti` (1–240), `nota` | 201 |
+| `POST telefono/tempo-extra` | `minuti` (1–240), `nota`; `pacchetto` e `nome` per una sola app | 201 |
 | `POST telefono/rimozione` | — | regole; avviso ai familiari |
 | `POST telefono/consenso-posizione` | `consenso` | solo dai 18 anni, altrimenti 403 |
 
-Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`.
+Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`, `giorno`, `tempo_extra_app`, `limite_dispositivo`, `uso_altri`.
+
+`uso_altri` sono i secondi di oggi sugli altri dispositivi del figlio: il limite giornaliero vale sul totale. `tempo_extra_app` è `{app: [{"da": secondi, "minuti": n}]}`: quei minuti partono da `da` secondi di uso, valgono anche a tempo finito e non contano nel totale; notte, pausa e app bloccate restano. Extra e uso valgono solo per `giorno`.
 
 La posizione si invia solo se `posizione` è vero: sul server resta soltanto l'ultima.
 
@@ -49,8 +51,10 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `POST figli/<id>/invito` | codice per l'altro genitore, valido 24 ore e una sola volta |
 | `POST inviti/accetta` (`codice`) | l'altro genitore segue il figlio; gli altri familiari ricevono l'avviso `guardian` |
 | `POST figli/<id>/esci` | il familiare smette di seguire il figlio; se era l'ultimo, figlio e dati si cancellano (`figlio_cancellato`) |
+| `POST figli/<id>/tempo-extra` (`minuti`, `pacchetto`, `nome`) | concede tempo extra per oggi; senza `pacchetto` vale per tutte le app |
 | `POST tempo-extra/<id>` (`approva`) | decide una richiesta |
 | `POST telefoni/<id>/rimozione` | consente di disinstallare l'app dal telefono del figlio |
+| `PUT telefoni/<id>` (`posizione`, `limite_giornaliero`) | impostazioni di un solo dispositivo; spegnendo la posizione, l'ultima si cancella |
 | `DELETE telefoni/<id>` | toglie il telefono dall'elenco: credenziale, posizione e uso cancellati |
 
 ## Prove
