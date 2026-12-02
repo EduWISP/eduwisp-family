@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Elenco attuale delle app installate sui dispositivi del figlio, per decidere app per app; il tempo extra apre a tempo anche un'app bloccata. / *Current list of installed apps; extra time temporarily opens a blocked app.*
 - Tempo unico per tutti i dispositivi personali del figlio, con limite facoltativo per ciascuno; tempo extra per una sola app, concesso dal familiare o chiesto dal figlio; posizione da accendere o spegnere per ogni dispositivo, spenta in partenza sui tablet. / *Daily time shared across the child's personal devices, optional per-device limit; per-app extra time; per-device location switch, off by default on tablets.*
 - Creazione del repository (fase di progettazione). / *Repository created (design phase).*
 - Licenza AGPL-3.0-or-later con termini aggiuntivi (sezione 7), publiccode.yml e controllo DCO. / *AGPL-3.0-or-later licence with additional terms, publiccode.yml and DCO check.*

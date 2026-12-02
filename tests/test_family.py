@@ -374,9 +374,9 @@ def test_tempo_extra_per_singola_app(famiglia):
         assert api.post(url, video | {"minuti": minuti}, format="json").status_code == 400
     _, estraneo = familiare("estraneo")
     assert estraneo.post(url, video | {"minuti": 15}, format="json").status_code == 404
-    # Un'app bloccata resta bloccata.
+    # Un'app bloccata si può aprire a tempo: il limite lo applica il telefono.
     api.put(f"{P}figli/{figlio}/regole", {"app_bloccate": ["com.example.video"]}, format="json")
-    assert api.post(url, video | {"minuti": 15}, format="json").status_code == 400
+    assert api.post(url, video | {"minuti": 15}, format="json").status_code == 201
 
 
 def test_figlio_chiede_tempo_per_una_app(famiglia):
@@ -417,3 +417,25 @@ def test_posizione_per_dispositivo(famiglia):
     # Spenta di nuovo: l'ultima posizione si cancella subito.
     api.put(url, {"posizione": False}, format="json")
     assert not LastLocation.objects.exists()
+
+
+def test_app_installate(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    uno, d1 = telefono(api, figlio)
+    due, _ = telefono(api, figlio)
+    stato = P + "telefono/stato"
+    uno.post(
+        stato,
+        {"app": [{"pacchetto": "com.b", "nome": "Video"}, {"pacchetto": "com.a", "nome": "Gioco"}]},
+        format="json",
+    )
+    due.post(stato, {"app": [{"pacchetto": "com.b", "nome": "Video"}]}, format="json")
+    app = api.get(f"{P}figli/{figlio}").json()["app_installate"]
+    assert [(a["nome"], len(a["dispositivi"])) for a in app] == [("Gioco", 1), ("Video", 2)]
+    # Senza il campo l'elenco resta; con il campo si sovrascrive, nessuno storico.
+    uno.post(stato, {}, format="json")
+    uno.post(stato, {"app": [{"pacchetto": "com.b", "nome": ""}]}, format="json")
+    d1.refresh_from_db()
+    assert d1.installed_apps == {"com.b": "com.b"}
+    for errata in ("x", ["x"], [{"nome": "x"}], {"a": 1}):
+        assert uno.post(stato, {"app": errata}, format="json").status_code == 400

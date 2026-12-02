@@ -111,6 +111,8 @@ class FamilyDevice(models.Model):
     paired_at = models.DateTimeField("collegato il", auto_now_add=True)
     last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
+    # Solo l'elenco attuale, {pacchetto: nome}: si sovrascrive, nessuno storico.
+    installed_apps = models.JSONField("app installate", default=dict, blank=True)
     location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
     daily_limit_minutes = models.PositiveIntegerField(
         "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True

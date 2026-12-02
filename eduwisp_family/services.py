@@ -253,9 +253,7 @@ def grant_extra(user, child, minutes, package="", name="", now=None):
     child_for(user, child.pk)
     _minuti_extra(minutes)
     app = _app(package, name)
-    r = Rules.objects.select_for_update().get(child=child)
-    if app["package"] in r.blocked_apps:
-        raise ValidationError("L'app è bloccata: prima toglila dalle app bloccate.")
+    Rules.objects.select_for_update().get(child=child)
     extra = ExtraTimeRequest.objects.create(
         child=child,
         minutes=minutes,
@@ -420,6 +418,31 @@ def rules_for_device(device, now=None):
     }
 
 
+def _app_installate(value):
+    if not isinstance(value, list):
+        raise ValidationError("app: elenco non valido.")
+    app = {}
+    for voce in value[:500]:
+        try:
+            pacchetto = str(voce["pacchetto"])
+            app[pacchetto[:255]] = str(voce.get("nome") or pacchetto)[:100]
+        except (KeyError, TypeError, AttributeError):
+            raise ValidationError("app: pacchetto e nome.") from None
+    return app
+
+
+def installed_apps(child):
+    """App installate sui dispositivi del figlio, per nome: [{pacchetto, nome, dispositivi}]."""
+    tutte = {}
+    for d in child.devices.filter(released_at__isnull=True).order_by("paired_at"):
+        for pacchetto, nome in d.installed_apps.items():
+            voce = tutte.setdefault(
+                pacchetto, {"pacchetto": pacchetto, "nome": nome, "dispositivi": []}
+            )
+            voce["dispositivi"].append(str(d.pk))
+    return sorted(tutte.values(), key=lambda a: (a["nome"].lower(), a["pacchetto"]))
+
+
 def _alert(device, kind, detail=""):
     return Alert.objects.create(child=device.child, device=device, kind=kind, detail=detail[:200])
 
@@ -461,6 +484,10 @@ def report(device, data, now=None):
         LastLocation.scrivi(device, lat, lon, precisione, now)
     elif not device.location_allowed(oggi):
         LastLocation.objects.filter(device=device).delete()
+
+    if "app" in data:
+        device.installed_apps = _app_installate(data["app"])
+        device.save(update_fields=["installed_apps"])
 
     uso = data.get("uso") or []
     if not isinstance(uso, list):

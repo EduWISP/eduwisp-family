@@ -234,6 +234,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
                 for p, extra in services.extra_apps_today(child, now).items()
             },
             "uso": _uso(child, 7, oggi),
+            "app_installate": services.installed_apps(child),
             "richieste": [
                 {
                     "id": r.pk,
