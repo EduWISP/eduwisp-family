@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.utils import timezone
 from eduwisp_api.models import AppToken
+from eduwisp_users import due_passaggi, totp
 from rest_framework.test import APIClient
 
 from eduwisp_family import services
@@ -18,8 +19,11 @@ P = "/api/family/v1/"
 pytestmark = pytest.mark.django_db
 
 
-def familiare(nome):
+def familiare(nome, verifica=True):
     user = get_user_model().objects.create_user(nome)
+    if verifica:  # il controllo familiare richiede la verifica in due passaggi (ADR-0025)
+        segreto, _ = due_passaggi.inizia(user)
+        due_passaggi.conferma(user, totp.codice(segreto, totp.passo_attuale()))
     _, credenziale = AppToken.issue(user, "telefono")
     api = APIClient()
     api.credentials(HTTP_AUTHORIZATION="Bearer " + credenziale)
@@ -285,8 +289,30 @@ def test_maggiorenne_posizione_solo_con_consenso(famiglia):
     )
 
 
+def test_verifica_obbligatoria(db):
+    _, api = familiare("senza-verifica", verifica=False)
+    r = api.get(P + "figli")
+    assert r.status_code == 403 and r.json()["codice"] == "totp_richiesto"
+
+
+def test_posizione_cifrata_e_accessi_registrati(famiglia):
+    from django.db import connection
+
+    tel, device = telefono(famiglia["api"], famiglia["figlio"])
+    tel.post(P + "telefono/stato", {"posizione": {"lat": 40.6664, "lon": 16.6043}}, format="json")
+    with connection.cursor() as c:
+        c.execute("SELECT * FROM eduwisp_family_lastlocation")
+        riga = " ".join(str(x) for x in c.fetchone())
+    assert "40.6664" not in riga and "16.6043" not in riga  # nel database solo il cifrato
+    figlio = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()
+    assert figlio["telefoni"][0]["posizione"]["lat"] == 40.6664
+    famiglia["api"].get(f"{P}figli/{famiglia['figlio']}")  # entro 10 minuti: una riga sola
+    accessi = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()["accessi_posizione"]
+    assert [a["chi"] for a in accessi] == ["madre"]
+
+
 def test_sola_lettura_per_la_demo(famiglia):
-    demo, api_demo = familiare("demo")
+    demo, api_demo = familiare("demo", verifica=False)
     demo.groups.add(Group.objects.create(name="sola-lettura"))
     assert api_demo.post(P + "figli", {"nome": "X"}, format="json").status_code == 403
     assert api_demo.post(P + "inviti/accetta", {"codice": "X"}, format="json").status_code == 403

@@ -34,7 +34,9 @@ La posizione si invia solo se `posizione` è vero: sul server resta soltanto l'u
 
 ### Familiari
 
-Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della demo non può modificare.
+Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della demo non può modificare. Serve la **verifica in due passaggi** attiva (ADR-0025): senza, la risposta è 403 con `codice: totp_richiesto` (esclusi gli account in sola lettura degli ambienti di prova). La scheda del figlio riporta `accessi_posizione` (chi ha visto la posizione e quando, ultime 20 righe).
+
+La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_CIPHER_KEYS` di eduwisp-users).
 
 | Metodo e percorso | Uso |
 |---|---|

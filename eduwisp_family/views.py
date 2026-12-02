@@ -16,7 +16,8 @@ from django.db.models import Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from eduwisp_api.auth import AppTokenAuthentication, SolaLettura
+from eduwisp_api.auth import AppTokenAuthentication, SolaLettura, is_read_only_account
+from eduwisp_users import due_passaggi
 from rest_framework import authentication, exceptions, permissions
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -130,25 +131,37 @@ class ConsensoPosizione(DeviceView):
 # --- Familiari --------------------------------------------------------------
 
 
+class RichiedeVerifica(permissions.BasePermission):
+    """Posizione e uso del telefono di un minore: serve la verifica in due passaggi (ADR-0025).
+
+    Esclusi solo gli account in sola lettura degli ambienti di prova (dati fittizi)."""
+
+    message = {
+        "errore": "Per il controllo familiare attiva la verifica in due passaggi.",
+        "codice": "totp_richiesto",
+    }
+
+    def has_permission(self, request, view):
+        return is_read_only_account(request.user) or due_passaggi.attiva(request.user)
+
+
 class ParentView(_Base):
     authentication_classes = [AppTokenAuthentication]
-    permission_classes = [IsAuthenticated, SolaLettura]
+    permission_classes = [IsAuthenticated, SolaLettura, RichiedeVerifica]
 
     def child(self, pk):
         return services.child_for(self.request.user, pk)
 
 
-def _dispositivo(d, now):
+def _dispositivo(d, now, chi=None):
+    """``chi``: il familiare che guarda; se vede una posizione, l'accesso si registra."""
     posizione = None
     if d.location_allowed(timezone.localdate(now)):
         loc = LastLocation.objects.filter(device=d).first()
         if loc is not None:
-            posizione = {
-                "lat": loc.latitude,
-                "lon": loc.longitude,
-                "precisione": loc.accuracy_m,
-                "il": loc.taken_at.isoformat(),
-            }
+            posizione = loc.leggi() | {"il": loc.taken_at.isoformat()}
+            if chi is not None:
+                services.record_location_view(chi, d.child, now)
     return {
         "id": str(d.pk),
         "modello": d.model,
@@ -193,14 +206,14 @@ def _regole(r):
     }
 
 
-def _figlio(child, now, dettaglio=False):
+def _figlio(child, now, dettaglio=False, chi=None):
     oggi = timezone.localdate(now)
     dati = {
         "id": child.pk,
         "nome": child.name,
         "data_nascita": child.birth_date.isoformat() if child.birth_date else None,
         "maggiorenne": child.is_adult(oggi),
-        "telefoni": [_dispositivo(d, now) for d in child.devices.order_by("paired_at")],
+        "telefoni": [_dispositivo(d, now, chi) for d in child.devices.order_by("paired_at")],
         "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True).count(),
         "richieste_in_attesa": child.extra_requests.filter(status=RequestStatus.IN_ATTESA).count(),
     }
@@ -230,6 +243,10 @@ def _figlio(child, now, dettaglio=False):
                 }
                 for a in child.alerts.all()[:30]
             ],
+            "accessi_posizione": [
+                {"chi": v.viewer_name, "il": v.viewed_at.isoformat()}
+                for v in child.location_views.all()[:20]
+            ],
             "familiari": sorted(
                 g.user.get_full_name() or g.user.get_username()
                 for g in child.guardians.select_related("user")
@@ -250,7 +267,8 @@ def _data(value):
 class Figli(ParentView):
     def get(self, request):
         now = timezone.now()
-        return Response({"figli": [_figlio(c, now) for c in services.children_for(request.user)]})
+        figli = services.children_for(request.user)
+        return Response({"figli": [_figlio(c, now, chi=request.user) for c in figli]})
 
     def post(self, request):
         child = services.create_child(
@@ -261,7 +279,7 @@ class Figli(ParentView):
 
 class Figlio(ParentView):
     def get(self, request, pk):
-        return Response(_figlio(self.child(pk), timezone.now(), dettaglio=True))
+        return Response(_figlio(self.child(pk), timezone.now(), dettaglio=True, chi=request.user))
 
 
 class Codice(ParentView):

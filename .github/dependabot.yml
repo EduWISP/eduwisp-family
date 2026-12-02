@@ -1,0 +1,11 @@
+# Aggiornamenti di sicurezza delle dipendenze (dati di minori: niente librerie vulnerabili).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
