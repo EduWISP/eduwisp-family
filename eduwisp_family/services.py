@@ -26,6 +26,7 @@ from .models import (
     LastLocation,
     LocationView,
     PairingCode,
+    Place,
     RequestStatus,
     Rules,
     UsageDay,
@@ -326,6 +327,38 @@ def device_news(device, now=None):
     return {"versione": device.child.rules.version, "dal_vivo": live_seconds(device, now)}
 
 
+LUOGHI_MASSIMO = 20
+
+
+@transaction.atomic
+def add_place(child, data):
+    """Luogo salvato: nome, coordinate e raggio in metri (da 50 a 1000)."""
+    nome = data.get("nome")
+    if not isinstance(nome, str) or not nome.strip():
+        raise ValidationError("Il nome del luogo è obbligatorio.")
+    try:
+        lat, lon = float(data["lat"]), float(data["lon"])
+        raggio = int(data.get("raggio", 150))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValidationError("Luogo: lat, lon e raggio numerici.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 50 <= raggio <= 1000):
+        raise ValidationError("Luogo fuori scala.")
+    Child.objects.select_for_update().get(pk=child.pk)
+    if child.places.count() >= LUOGHI_MASSIMO:
+        raise ValidationError(f"Al massimo {LUOGHI_MASSIMO} luoghi.")
+    luogo = Place(child=child)
+    luogo.scrivi({"nome": nome.strip()[:40], "lat": lat, "lon": lon, "raggio": raggio})
+    luogo.save()
+    _cambiate(child)
+    return luogo
+
+
+def remove_place(user, place):
+    child_for(user, place.child_id)
+    place.delete()
+    _cambiate(place.child)
+
+
 def set_device(user, device, data):
     """Posizione e limite di un singolo dispositivo; solo i campi presenti in [data]."""
     child_for(user, device.child_id)
@@ -476,6 +509,8 @@ def rules_for_device(device, now=None):
         "posizione": device.location_allowed(timezone.localdate(now)),
         "maggiorenne": adulto,
         "dal_vivo": live_seconds(device, now),
+        # Solo i nomi: il figlio sa quali luoghi i familiari hanno salvato.
+        "luoghi": [p.leggi()["nome"] for p in child.places.all()],
         "pin": None if adulto else r.leggi_pin(),
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.

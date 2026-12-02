@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Luoghi salvati («casa», «nonni», «scuola»), cifrati; nessuno storico di quando il figlio ci va. / *Saved places, encrypted, no visit history.*
 - App nuove da approvare (acceso in partenza): quelle presenti al collegamento restano libere, le successive aspettano il familiare, che riceve un avviso. / *New apps need a parent's approval; existing apps stay allowed.*
 - Blocco di tutte le app tranne quelle scelte, comprese le app installate dopo. / *Block all apps except the chosen ones.*
 - Posizione in tempo reale per 5 minuti su richiesta del familiare, sempre visibile al figlio e senza storico; `telefono/novita` per far arrivare prima regole e richieste. / *Live location for 5 minutes on request.*

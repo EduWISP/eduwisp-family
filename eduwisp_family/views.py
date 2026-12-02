@@ -30,6 +30,7 @@ from .models import (
     ExtraTimeRequest,
     FamilyDevice,
     LastLocation,
+    Place,
     RequestStatus,
     UsageDay,
 )
@@ -245,6 +246,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
             },
             "uso": _uso(child, 7, oggi),
             "app_installate": services.installed_apps(child),
+            "luoghi": [{"id": p.pk} | p.leggi() for p in child.places.all()],
             "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
@@ -324,6 +326,19 @@ class RegoleFiglio(ParentView):
     def put(self, request, pk):
         r = services.set_rules(self.child(pk), request.data)
         return Response(_regole(r))
+
+
+class Luoghi(ParentView):
+    def post(self, request, pk):
+        luogo = services.add_place(self.child(pk), request.data)
+        return Response({"id": luogo.pk} | luogo.leggi(), status=201)
+
+
+class Luogo(ParentView):
+    def delete(self, request, pk):
+        luogo = get_object_or_404(Place, pk=pk, child__in=services.children_for(request.user))
+        services.remove_place(request.user, luogo)
+        return Response(status=204)
 
 
 class NuovaApp(ParentView):

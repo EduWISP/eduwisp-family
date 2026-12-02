@@ -527,3 +527,24 @@ def test_app_nuove_da_approvare(famiglia):
     assert installate("libro", "chat")["app_approvate"] is None
     api.put(regole, {"approva_nuove": True}, format="json")
     assert api.get(f"{P}figli/{figlio}").json()["app_da_approvare"] == []
+
+
+def test_luoghi_salvati(famiglia):
+    from eduwisp_family.models import Place
+
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    url = f"{P}figli/{figlio}/luoghi"
+    casa = {"nome": " Casa ", "lat": 40.66, "lon": 16.6, "raggio": 150}
+    r = api.post(url, casa, format="json")
+    assert r.status_code == 201 and r.json()["nome"] == "Casa"
+    assert "Casa" not in Place.objects.get().data_encrypted
+    assert api.get(f"{P}figli/{figlio}").json()["luoghi"][0]["lat"] == 40.66
+    assert tel.get(P + "telefono/regole").json()["luoghi"] == ["Casa"]  # solo il nome
+    for errato in ({"nome": ""}, {"lat": 91}, {"lon": "x"}, {"raggio": 10}, {"lat": "nan"}):
+        assert api.post(url, casa | errato, format="json").status_code == 400
+    _, estraneo = familiare("estraneo")
+    assert estraneo.post(url, casa, format="json").status_code == 404
+    assert estraneo.delete(f"{P}luoghi/{r.json()['id']}").status_code == 404
+    assert api.delete(f"{P}luoghi/{r.json()['id']}").status_code == 204
+    assert not Place.objects.exists()

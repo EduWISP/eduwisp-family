@@ -243,6 +243,35 @@ class LastLocation(models.Model):
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto(self.device_id)))
 
 
+class Place(models.Model):
+    """Luogo salvato da un familiare («casa», «nonni», «scuola»): nome e coordinate **cifrati**.
+
+    Non si registra mai quando il figlio ci va: il confronto con l'ultima posizione lo fa l'app
+    del genitore, sul momento.
+    """
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="places")
+    data_encrypted = models.TextField(editable=False)
+
+    class Meta:
+        verbose_name = "luogo salvato"
+        verbose_name_plural = "luoghi salvati"
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"Luogo di {self.child}"
+
+    def _contesto(self):
+        return f"eduwisp_family.Place:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"nome", "lat", "lon", "raggio"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
+
+
 class LocationView(models.Model):
     """Chi ha visto la posizione del figlio e quando (senza coordinate), per la trasparenza tra
     familiari e per dimostrare il rispetto del GDPR. Conservato [ACCESSI_GIORNI] giorni."""
