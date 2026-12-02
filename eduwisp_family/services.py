@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
 """Regole del Family Control (ADR-0024), indipendenti dalle viste."""
 
+import re
 import secrets
 from datetime import time, timedelta
 
@@ -199,6 +200,23 @@ def set_rules(child, data):
         r.app_limits = dict(sorted(limiti.items())[:200])
     r.version += 1
     r.save()
+    return r
+
+
+PIN_IMPRONTA = re.compile(r"v2:(\d{6,7}):[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]{43}=")
+PIN_GIRI = (600_000, 2_000_000)
+
+
+def set_pin(child, impronta):
+    """PIN scelto dal familiare nella sua app: qui arriva solo l'impronta, mai il PIN."""
+    m = PIN_IMPRONTA.fullmatch(impronta) if isinstance(impronta, str) else None
+    if m is None or not PIN_GIRI[0] <= int(m[1]) <= PIN_GIRI[1]:
+        raise ValidationError("PIN non valido.")
+    with transaction.atomic():
+        r = Rules.objects.select_for_update().get(child=child)
+        r.scrivi_pin(impronta)
+        r.version += 1
+        r.save(update_fields=["pin_encrypted", "version", "updated_at"])
     return r
 
 
@@ -412,6 +430,7 @@ def rules_for_device(device, now=None):
         "pausa_fino": r.pause_until.isoformat() if r.pause_until and r.pause_until > now else None,
         "posizione": device.location_allowed(timezone.localdate(now)),
         "maggiorenne": adulto,
+        "pin": None if adulto else r.leggi_pin(),
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,

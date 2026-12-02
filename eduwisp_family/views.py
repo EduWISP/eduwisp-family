@@ -228,6 +228,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
     if dettaglio:
         dati |= {
             "regole": _regole(child.rules),
+            "pin_impostato": bool(child.rules.pin_encrypted),
             "tempo_extra_oggi": services.extra_minutes_today(child, now),
             "tempo_extra_app": {
                 p: sum(e["minuti"] for e in extra)
@@ -313,6 +314,12 @@ class RegoleFiglio(ParentView):
     def put(self, request, pk):
         r = services.set_rules(self.child(pk), request.data)
         return Response(_regole(r))
+
+
+class Pin(ParentView):
+    def put(self, request, pk):
+        services.set_pin(self.child(pk), request.data.get("impronta"))
+        return Response(status=204)
 
 
 class Pausa(ParentView):

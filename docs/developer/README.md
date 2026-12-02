@@ -46,6 +46,7 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `GET figli/<id>` | telefoni con posizione e protezioni, regole, uso degli ultimi 7 giorni, richieste, avvisi |
 | `POST figli/<id>/codice` | codice di collegamento, valido 15 minuti |
 | `PUT figli/<id>/regole` | aggiorna solo i campi presenti |
+| `PUT figli/<id>/pin` (`impronta`: `v2:<giri>:<sale>:<hash>`) | PIN del genitore, mai in chiaro; i dispositivi lo ricevono in `pin` |
 | `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
 | `POST figli/<id>/invito` | codice per l'altro genitore, valido 24 ore e una sola volta |

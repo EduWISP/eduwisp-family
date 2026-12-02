@@ -81,6 +81,8 @@ class Rules(models.Model):
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
+    # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
+    pin_encrypted = models.TextField(blank=True, editable=False)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -90,6 +92,18 @@ class Rules(models.Model):
 
     def __str__(self):
         return f"Regole di {self.child}"
+
+    def _contesto_pin(self):
+        return f"eduwisp_family.Rules.pin:{self.child_id}"
+
+    def scrivi_pin(self, impronta):
+        self.pin_encrypted = cifratura.cifra(impronta, self._contesto_pin())
+
+    def leggi_pin(self):
+        """Impronta del PIN da dare ai dispositivi del figlio, o None."""
+        if not self.pin_encrypted:
+            return None
+        return cifratura.decifra(self.pin_encrypted, self._contesto_pin())
 
 
 class DeviceKind(models.TextChoices):

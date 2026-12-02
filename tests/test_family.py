@@ -439,3 +439,24 @@ def test_app_installate(famiglia):
     assert d1.installed_apps == {"com.b": "com.b"}
     for errata in ("x", ["x"], [{"nome": "x"}], {"a": 1}):
         assert uno.post(stato, {"app": errata}, format="json").status_code == 400
+
+
+def test_pin_dal_familiare(famiglia):
+    from eduwisp_family.models import Rules
+
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    url = f"{P}figli/{figlio}/pin"
+    impronta = "v2:600000:" + "A" * 22 + "==:" + "B" * 43 + "="
+    assert api.get(f"{P}figli/{figlio}").json()["pin_impostato"] is False
+    assert tel.get(P + "telefono/regole").json()["pin"] is None
+    for errata in (None, 482915, "482915", impronta.replace("600000", "100000"), impronta + "\n"):
+        assert api.put(url, {"impronta": errata}, format="json").status_code == 400
+    assert api.put(url, {"impronta": impronta}, format="json").status_code == 204
+    assert tel.get(P + "telefono/regole").json()["pin"] == impronta
+    # Cifrato nel database e mai rimandato ai familiari.
+    assert impronta not in Rules.objects.get(child_id=figlio).pin_encrypted
+    scheda = api.get(f"{P}figli/{figlio}")
+    assert scheda.json()["pin_impostato"] is True and impronta not in scheda.content.decode()
+    _, estraneo = familiare("estraneo")
+    assert estraneo.put(url, {"impronta": impronta}, format="json").status_code == 404
