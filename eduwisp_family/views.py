@@ -103,6 +103,11 @@ class Regole(DeviceView):
         return Response(services.rules_for_device(request.auth))
 
 
+class Novita(DeviceView):
+    def get(self, request):
+        return Response(services.device_news(request.auth))
+
+
 class Stato(DeviceView):
     def post(self, request):
         device = services.report(request.auth, request.data)
@@ -172,6 +177,7 @@ def _dispositivo(d, now, chi=None):
         "modello": d.model,
         "tipo": d.kind,
         "posizione_attiva": d.location_enabled,
+        "dal_vivo": services.live_seconds(d, now),
         "limite_giornaliero": d.daily_limit_minutes,
         "versione": d.app_version,
         "collegato_il": d.paired_at.isoformat(),
@@ -347,6 +353,15 @@ class DecidiTempoExtra(ParentView):
         )
         services.decide_extra(request.user, richiesta, request.data.get("approva") is True)
         return Response({"stato": richiesta.status})
+
+
+class SeguiOra(ParentView):
+    def post(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.follow_now(request.user, device)
+        return Response({"dal_vivo": services.live_seconds(device)})
 
 
 class ConsentiRimozione(ParentView):

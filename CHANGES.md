@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Posizione in tempo reale per 5 minuti su richiesta del familiare, sempre visibile al figlio e senza storico; `telefono/novita` per far arrivare prima regole e richieste. / *Live location for 5 minutes on request.*
 - PIN del genitore scelto nella sua app: il server riceve solo l'impronta, la tiene cifrata e la dà ai dispositivi del figlio. / *Parent PIN set from the parent app, stored as an encrypted hash.*
 - Elenco attuale delle app installate sui dispositivi del figlio, per decidere app per app; il tempo extra apre a tempo anche un'app bloccata. / *Current list of installed apps; extra time temporarily opens a blocked app.*
 - Tempo unico per tutti i dispositivi personali del figlio, con limite facoltativo per ciascuno; tempo extra per una sola app, concesso dal familiare o chiesto dal figlio; posizione da accendere o spegnere per ogni dispositivo, spenta in partenza sui tablet. / *Daily time shared across the child's personal devices, optional per-device limit; per-app extra time; per-device location switch, off by default on tablets.*

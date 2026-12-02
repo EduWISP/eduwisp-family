@@ -460,3 +460,21 @@ def test_pin_dal_familiare(famiglia):
     assert scheda.json()["pin_impostato"] is True and impronta not in scheda.content.decode()
     _, estraneo = familiare("estraneo")
     assert estraneo.put(url, {"impronta": impronta}, format="json").status_code == 404
+
+
+def test_posizione_in_tempo_reale(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, device = telefono(api, figlio)
+    url = f"{P}telefoni/{device.pk}/segui"
+    assert tel.get(P + "telefono/novita").json()["dal_vivo"] == 0
+    assert 290 <= api.post(url).json()["dal_vivo"] <= 300
+    assert tel.get(P + "telefono/novita").json()["dal_vivo"] > 0
+    assert tel.get(P + "telefono/regole").json()["dal_vivo"] > 0
+    device.refresh_from_db()
+    assert services.live_seconds(device, timezone.now() + timedelta(minutes=6)) == 0
+    # Spegnendo la posizione finisce subito e non si può chiedere.
+    api.put(f"{P}telefoni/{device.pk}", {"posizione": False}, format="json")
+    assert tel.get(P + "telefono/novita").json()["dal_vivo"] == 0
+    assert api.post(url).status_code == 400
+    _, estraneo = familiare("estraneo")
+    assert estraneo.post(url).status_code == 404

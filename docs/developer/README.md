@@ -23,6 +23,7 @@ Credenziale `Authorization: Bearer <telefono>.<segreto>`, ottenuta con il codice
 |---|---|---|
 | `POST telefono/collega` | `codice`, `modello`, `versione`, `tipo` (`phone` o `tablet`) | 201: `telefono`, `token` (una sola volta), `figlio` |
 | `GET telefono/regole` | — | regole da applicare (vedi sotto) |
+| `GET telefono/novita` | — | `versione` delle regole e `dal_vivo` (secondi): richiesta leggera e frequente |
 | `POST telefono/stato` | `posizione` (`lat`, `lon`, `precisione`), `uso` (`pacchetto`, `nome`, `secondi` di oggi), `app` (facoltativo: elenco attuale delle app installate, `pacchetto` e `nome`), `protezioni` (`admin`, `accessibility`, `location`, `usage_access`, `notification`: sì/no), `versione` | regole aggiornate |
 | `POST telefono/tempo-extra` | `minuti` (1–240), `nota`; `pacchetto` e `nome` per una sola app | 201 |
 | `POST telefono/rimozione` | — | regole; avviso ai familiari |
@@ -55,6 +56,7 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `POST figli/<id>/tempo-extra` (`minuti`, `pacchetto`, `nome`) | concede tempo extra per oggi; senza `pacchetto` vale per tutte le app |
 | `POST tempo-extra/<id>` (`approva`) | decide una richiesta |
 | `POST telefoni/<id>/rimozione` | consente di disinstallare l'app dal telefono del figlio |
+| `POST telefoni/<id>/segui` | posizione in tempo reale per 5 minuti (400 se spenta) |
 | `PUT telefoni/<id>` (`posizione`, `limite_giornaliero`) | impostazioni di un solo dispositivo; spegnendo la posizione, l'ultima si cancella |
 | `DELETE telefoni/<id>` | toglie il telefono dall'elenco: credenziale, posizione e uso cancellati |
 

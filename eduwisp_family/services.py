@@ -39,6 +39,8 @@ SILENZIO = timedelta(minutes=30)
 """Dopo quanto un telefono che non comunica fa scattare l'avviso."""
 PAUSA_MASSIMA = timedelta(hours=24)
 EXTRA_MASSIMO = 240
+DAL_VIVO = timedelta(minutes=5)
+"""Durata della posizione in tempo reale: poi si torna da soli al ritmo normale."""
 PROTEZIONI = ("admin", "accessibility", "location", "usage_access", "notification")
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
@@ -285,6 +287,31 @@ def grant_extra(user, child, minutes, package="", name="", now=None):
     return extra
 
 
+def live_seconds(device, now=None):
+    """Secondi che restano alla posizione in tempo reale chiesta da un familiare."""
+    now = now or timezone.now()
+    if device.live_until is None or not device.location_allowed(timezone.localdate(now)):
+        return 0
+    return max(0, int((device.live_until - now).total_seconds()))
+
+
+def follow_now(user, device, now=None):
+    """Posizione in tempo reale per pochi minuti: il figlio lo vede nella notifica."""
+    now = now or timezone.now()
+    child_for(user, device.child_id)
+    if not device.location_allowed(timezone.localdate(now)):
+        raise ValidationError("La posizione di questo dispositivo è spenta.")
+    device.live_until = now + DAL_VIVO
+    device.save(update_fields=["live_until"])
+    record_location_view(user, device.child, now)
+    return device
+
+
+def device_news(device, now=None):
+    """Risposta minima e frequente: dice solo se c'è qualcosa di nuovo da leggere."""
+    return {"versione": device.child.rules.version, "dal_vivo": live_seconds(device, now)}
+
+
 def set_device(user, device, data):
     """Posizione e limite di un singolo dispositivo; solo i campi presenti in [data]."""
     child_for(user, device.child_id)
@@ -430,6 +457,7 @@ def rules_for_device(device, now=None):
         "pausa_fino": r.pause_until.isoformat() if r.pause_until and r.pause_until > now else None,
         "posizione": device.location_allowed(timezone.localdate(now)),
         "maggiorenne": adulto,
+        "dal_vivo": live_seconds(device, now),
         "pin": None if adulto else r.leggi_pin(),
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.

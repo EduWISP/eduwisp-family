@@ -128,6 +128,7 @@ class FamilyDevice(models.Model):
     # Solo l'elenco attuale, {pacchetto: nome}: si sovrascrive, nessuno storico.
     installed_apps = models.JSONField("app installate", default=dict, blank=True)
     location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
+    live_until = models.DateTimeField(null=True, blank=True, editable=False)
     daily_limit_minutes = models.PositiveIntegerField(
         "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True
     )

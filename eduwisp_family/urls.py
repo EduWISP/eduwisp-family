@@ -13,6 +13,7 @@ urlpatterns = [
     # Telefono del figlio
     path(P + "telefono/collega", views.Collega.as_view(), name="collega"),
     path(P + "telefono/regole", views.Regole.as_view(), name="regole"),
+    path(P + "telefono/novita", views.Novita.as_view(), name="novita"),
     path(P + "telefono/stato", views.Stato.as_view(), name="stato"),
     path(P + "telefono/tempo-extra", views.TempoExtra.as_view(), name="tempo_extra"),
     path(P + "telefono/rimozione", views.ChiediRimozione.as_view(), name="rimozione"),
@@ -34,6 +35,7 @@ urlpatterns = [
     path(P + "inviti/accetta", views.AccettaInvito.as_view(), name="accetta_invito"),
     path(P + "figli/<int:pk>/avvisi-letti", views.AvvisiLetti.as_view(), name="avvisi_letti"),
     path(P + "tempo-extra/<int:pk>", views.DecidiTempoExtra.as_view(), name="decidi_tempo_extra"),
+    path(P + "telefoni/<uuid:pk>/segui", views.SeguiOra.as_view(), name="segui"),
     path(P + "telefoni/<uuid:pk>", views.Telefono.as_view(), name="telefono"),
     path(
         P + "telefoni/<uuid:pk>/rimozione",
