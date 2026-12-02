@@ -23,6 +23,14 @@ ACCESSI_GIORNI = 90
 """Registro di chi ha visto la posizione, poi cancellato."""
 
 
+def scrivi_json(valore, contesto):
+    return cifratura.cifra(json.dumps(valore), contesto)
+
+
+def leggi_json(cifrato, contesto, vuoto):
+    return json.loads(cifratura.decifra(cifrato, contesto)) if cifrato else vuoto
+
+
 class Child(models.Model):
     """Figlio nel Family Control: lo crea il genitore, nessun legame con la scuola."""
 
@@ -83,7 +91,8 @@ class Rules(models.Model):
     chosen_apps = models.JSONField("app scelte", default=list, blank=True)
     # In partenza tutto è libero, ma un'app installata dopo il collegamento va approvata.
     approve_new = models.BooleanField("approva le app nuove", default=True)
-    approved_apps = models.JSONField("app già viste o approvate", default=list, blank=True)
+    # Anche questo elenco dice quali app usa il figlio: cifrato come quello installato.
+    approved_encrypted = models.TextField(blank=True, editable=False)
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
@@ -98,6 +107,15 @@ class Rules(models.Model):
 
     def __str__(self):
         return f"Regole di {self.child}"
+
+    @property
+    def approved_apps(self):
+        """App già viste o approvate, in chiaro solo in memoria."""
+        return leggi_json(self.approved_encrypted, f"eduwisp_family.Rules.app:{self.child_id}", [])
+
+    @approved_apps.setter
+    def approved_apps(self, valore):
+        self.approved_encrypted = scrivi_json(valore, f"eduwisp_family.Rules.app:{self.child_id}")
 
     def _contesto_pin(self):
         return f"eduwisp_family.Rules.pin:{self.child_id}"
@@ -131,8 +149,8 @@ class FamilyDevice(models.Model):
     paired_at = models.DateTimeField("collegato il", auto_now_add=True)
     last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
-    # Solo l'elenco attuale, {pacchetto: nome}: si sovrascrive, nessuno storico.
-    installed_apps = models.JSONField("app installate", default=dict, blank=True)
+    # Solo l'elenco attuale, {pacchetto: nome}, cifrato: può rivelare salute, fede o abitudini.
+    installed_encrypted = models.TextField(blank=True, editable=False)
     # Primo elenco ricevuto: quelle app c'erano già e sono approvate.
     apps_baseline = models.BooleanField(default=False, editable=False)
     location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
@@ -153,6 +171,18 @@ class FamilyDevice(models.Model):
 
     def __str__(self):
         return f"{self.model or 'Telefono'} di {self.child}"
+
+    @property
+    def installed_apps(self):
+        """{pacchetto: nome} in chiaro solo in memoria."""
+        return leggi_json(
+            self.installed_encrypted, f"eduwisp_family.FamilyDevice.app:{self.pk}", {}
+        )
+
+    @installed_apps.setter
+    def installed_apps(self, valore):
+        contesto = f"eduwisp_family.FamilyDevice.app:{self.pk}"
+        self.installed_encrypted = scrivi_json(valore, contesto)
 
     def location_allowed(self, today=None):
         """Solo se il familiare la tiene accesa su questo dispositivo (sempre visibile al

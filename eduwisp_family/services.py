@@ -538,14 +538,14 @@ def _aggiorna_app(device, app):
     if not device.apps_baseline:
         r.approved_apps = sorted(viste | set(app))[:2000]
         r.version += 1
-        r.save(update_fields=["approved_apps", "version", "updated_at"])
+        r.save(update_fields=["approved_encrypted", "version", "updated_at"])
     elif r.approve_new:
         for pacchetto, nome in app.items():
             if pacchetto not in viste and pacchetto not in device.installed_apps:
                 _alert(device, AlertKind.NUOVA_APP, nome)
     device.installed_apps = app
     device.apps_baseline = True
-    device.save(update_fields=["installed_apps", "apps_baseline"])
+    device.save(update_fields=["installed_encrypted", "apps_baseline"])
 
 
 def apps_to_approve(child):

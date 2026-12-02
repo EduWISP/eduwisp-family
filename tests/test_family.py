@@ -437,6 +437,8 @@ def test_app_installate(famiglia):
     uno.post(stato, {"app": [{"pacchetto": "com.b", "nome": ""}]}, format="json")
     d1.refresh_from_db()
     assert d1.installed_apps == {"com.b": "com.b"}
+    assert "com.b" not in d1.installed_encrypted
+    assert "com.b" not in d1.child.rules.approved_encrypted
     for errata in ("x", ["x"], [{"nome": "x"}], {"a": 1}):
         assert uno.post(stato, {"app": errata}, format="json").status_code == 400
 
