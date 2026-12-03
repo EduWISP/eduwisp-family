@@ -17,6 +17,8 @@ from .models import (
     USO_GIORNI,
     Alert,
     AlertKind,
+    AllowedNumber,
+    CallsState,
     Child,
     ChildGuardian,
     DeviceKind,
@@ -203,6 +205,12 @@ def set_rules(child, data):
             presenti = {p for d in child.devices.all() for p in d.installed_apps}
             r.approved_apps = sorted(set(r.approved_apps) | presenti)
         r.approve_new = data["approva_nuove"]
+    if "blocca_chiamate" in data:
+        if not isinstance(data["blocca_chiamate"], bool):
+            raise ValidationError("Blocca le chiamate: vero o falso.")
+        if data["blocca_chiamate"] and not child.allowed_numbers.exists():
+            raise ValidationError("Prima aggiungi almeno un numero che può sempre chiamare.")
+        r.block_calls = data["blocca_chiamate"]
     if "app_scelte" in data:
         r.chosen_apps = _app_list(data["app_scelte"], "App scelte")
     if "sempre_consentite" in data:
@@ -359,6 +367,48 @@ def remove_place(user, place):
     _cambiate(place.child)
 
 
+NUMERI_MASSIMO = 50
+
+
+def _numero(valore):
+    """Solo cifre, con un «+» iniziale facoltativo: spazi e trattini si tolgono."""
+    pulito = re.sub(r"[\s().\-/]", "", valore) if isinstance(valore, str) else ""
+    if not re.fullmatch(r"\+?[0-9]{3,15}", pulito):
+        raise ValidationError("Numero di telefono non valido.")
+    return pulito
+
+
+@transaction.atomic
+def add_number(child, data):
+    """Rubrica dei numeri che il figlio può sempre chiamare."""
+    nome = data.get("nome")
+    if not isinstance(nome, str) or not nome.strip():
+        raise ValidationError("Il nome è obbligatorio.")
+    numero = _numero(data.get("numero"))
+    Rules.objects.select_for_update().get(child=child)
+    presenti = [n.leggi()["numero"] for n in child.allowed_numbers.all()]
+    if numero in presenti:
+        raise ValidationError("Questo numero c'è già.")
+    if len(presenti) >= NUMERI_MASSIMO:
+        raise ValidationError(f"Al massimo {NUMERI_MASSIMO} numeri.")
+    voce = AllowedNumber(child=child)
+    voce.scrivi({"nome": nome.strip()[:40], "numero": numero})
+    voce.save()
+    _cambiate(child)
+    return voce
+
+
+@transaction.atomic
+def remove_number(user, voce):
+    """L'ultimo numero non si toglie a blocco acceso: il figlio resterebbe senza familiari."""
+    child = child_for(user, voce.child_id)
+    r = Rules.objects.select_for_update().get(child=child)
+    if r.block_calls and child.allowed_numbers.count() <= 1:
+        raise ValidationError("È l'ultimo numero: prima togli il blocco delle chiamate.")
+    voce.delete()
+    _cambiate(child)
+
+
 def set_device(user, device, data):
     """Posizione e limite di un singolo dispositivo; solo i campi presenti in [data]."""
     child_for(user, device.child_id)
@@ -512,6 +562,9 @@ def rules_for_device(device, now=None):
         # Solo i nomi: il figlio sa quali luoghi i familiari hanno salvato.
         "luoghi": [p.leggi()["nome"] for p in child.places.all()],
         "pin": None if adulto else r.leggi_pin(),
+        # Solo ai minorenni ancora seguiti. Le emergenze le lascia passare sempre l'app.
+        "blocca_chiamate": r.block_calls and not adulto and device.released_at is None,
+        "numeri_consentiti": [n.leggi() for n in child.allowed_numbers.all()],
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,
@@ -613,11 +666,31 @@ def report(device, data, now=None):
     spente = [k for k, v in attuali.items() if not v and precedenti.get(k, True)]
     if spente and device.released_at is None and not device.child.is_adult(oggi):
         _alert(device, AlertKind.PROTEZIONE, ", ".join(spente))
+    chiamate = data.get("chiamate", device.calls_state)
+    if chiamate not in ("", *CallsState.values):
+        raise ValidationError("chiamate: stato non valido.")
+    if (
+        device.calls_state == CallsState.PRONTO
+        and chiamate == CallsState.DA_ATTIVARE
+        and device.child.rules.block_calls
+        and device.released_at is None
+        and not device.child.is_adult(oggi)
+    ):
+        _alert(device, AlertKind.PROTEZIONE, "calls")
+    device.calls_state = chiamate
     device.protections = attuali
     device.last_seen_at = now
     device.silent_alerted_at = None
     device.app_version = str(data.get("versione", device.app_version))[:32]
-    device.save(update_fields=["protections", "last_seen_at", "silent_alerted_at", "app_version"])
+    device.save(
+        update_fields=[
+            "protections",
+            "calls_state",
+            "last_seen_at",
+            "silent_alerted_at",
+            "app_version",
+        ]
+    )
 
     posizione = data.get("posizione")
     if posizione and device.location_allowed(oggi):

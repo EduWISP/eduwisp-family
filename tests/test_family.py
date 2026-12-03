@@ -550,3 +550,62 @@ def test_luoghi_salvati(famiglia):
     assert estraneo.delete(f"{P}luoghi/{r.json()['id']}").status_code == 404
     assert api.delete(f"{P}luoghi/{r.json()['id']}").status_code == 204
     assert not Place.objects.exists()
+
+
+def test_blocco_chiamate_e_rubrica(famiglia):
+    from eduwisp_family.models import AllowedNumber
+
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, device = telefono(api, figlio)
+    url, regole = f"{P}figli/{figlio}/numeri", f"{P}figli/{figlio}/regole"
+    # Senza nessun numero il blocco non si accende.
+    assert api.put(regole, {"blocca_chiamate": True}, format="json").status_code == 400
+    for errato in ({"nome": ""}, {"numero": "12"}, {"numero": "abc"}, {"numero": None}):
+        dati = {"nome": "Mamma", "numero": "3330000001"} | errato
+        assert api.post(url, dati, format="json").status_code == 400
+    r = api.post(url, {"nome": " Mamma ", "numero": "+39 333-000 0001"}, format="json")
+    assert r.status_code == 201 and r.json()["numero"] == "+393330000001"
+    assert api.post(url, {"nome": "X", "numero": "+393330000001"}, format="json").status_code == 400
+    cifrato = AllowedNumber.objects.get().data_encrypted
+    assert "Mamma" not in cifrato and "3330000001" not in cifrato
+
+    prima = tel.get(P + "telefono/novita").json()["versione"]
+    assert api.put(regole, {"blocca_chiamate": True}, format="json").json()["blocca_chiamate"]
+    assert tel.get(P + "telefono/novita").json()["versione"] > prima
+    ricevute = tel.get(P + "telefono/regole").json()
+    assert ricevute["blocca_chiamate"] is True
+    assert ricevute["numeri_consentiti"] == [{"nome": "Mamma", "numero": "+393330000001"}]
+
+    # Solo i familiari; l'ultimo numero non si toglie a blocco acceso.
+    _, estraneo = familiare("estraneo")
+    numero = f"{P}numeri/{r.json()['id']}"
+    assert estraneo.post(url, {"nome": "X", "numero": "333"}, format="json").status_code == 404
+    assert estraneo.delete(numero).status_code == 404
+    assert api.delete(numero).status_code == 400
+    api.put(regole, {"blocca_chiamate": False}, format="json")
+    assert api.delete(numero).status_code == 204
+    assert not AllowedNumber.objects.exists()
+
+
+def test_stato_delle_chiamate_e_maggiorenni(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, device = telefono(api, figlio)
+    api.post(f"{P}figli/{figlio}/numeri", {"nome": "Papà", "numero": "3330000002"}, format="json")
+    api.put(f"{P}figli/{figlio}/regole", {"blocca_chiamate": True}, format="json")
+
+    def stato(valore):
+        return tel.post(P + "telefono/stato", {"chiamate": valore}, format="json")
+
+    assert stato("boh").status_code == 400
+    assert stato("missing").status_code == 200
+    assert not Alert.objects.filter(detail="calls").exists()  # mai attivato: solo da configurare
+    stato("ready")
+    assert api.get(f"{P}figli/{figlio}").json()["telefoni"][0]["chiamate"] == "ready"
+    stato("missing")
+    assert Alert.objects.filter(kind=AlertKind.PROTEZIONE, detail="calls").count() == 1
+    tel.post(P + "telefono/stato", {}, format="json")  # app vecchia: resta l'ultimo stato
+    device.refresh_from_db()
+    assert device.calls_state == "missing"
+
+    Child.objects.filter(pk=figlio).update(birth_date=date(2000, 1, 1))
+    assert tel.get(P + "telefono/regole").json()["blocca_chiamate"] is False

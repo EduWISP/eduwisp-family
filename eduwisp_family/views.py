@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 from . import services
 from .models import (
     Alert,
+    AllowedNumber,
     Child,
     ExtraTimeRequest,
     FamilyDevice,
@@ -178,6 +179,7 @@ def _dispositivo(d, now, chi=None):
         "modello": d.model,
         "tipo": d.kind,
         "posizione_attiva": d.location_enabled,
+        "chiamate": d.calls_state,
         "dal_vivo": services.live_seconds(d, now),
         "limite_giornaliero": d.daily_limit_minutes,
         "versione": d.app_version,
@@ -215,6 +217,7 @@ def _regole(r):
         "app_bloccate": r.blocked_apps,
         "solo_scelte": r.only_chosen,
         "app_scelte": r.chosen_apps,
+        "blocca_chiamate": r.block_calls,
         "approva_nuove": r.approve_new,
         "limiti_app": r.app_limits,
         "sempre_consentite": r.always_allowed,
@@ -247,6 +250,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
             "uso": _uso(child, 7, oggi),
             "app_installate": services.installed_apps(child),
             "luoghi": [{"id": p.pk} | p.leggi() for p in child.places.all()],
+            "numeri_consentiti": [{"id": n.pk} | n.leggi() for n in child.allowed_numbers.all()],
             "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
@@ -338,6 +342,21 @@ class Luogo(ParentView):
     def delete(self, request, pk):
         luogo = get_object_or_404(Place, pk=pk, child__in=services.children_for(request.user))
         services.remove_place(request.user, luogo)
+        return Response(status=204)
+
+
+class Numeri(ParentView):
+    def post(self, request, pk):
+        voce = services.add_number(self.child(pk), request.data)
+        return Response({"id": voce.pk} | voce.leggi(), status=201)
+
+
+class Numero(ParentView):
+    def delete(self, request, pk):
+        figli = services.children_for(request.user)
+        services.remove_number(
+            request.user, get_object_or_404(AllowedNumber, pk=pk, child__in=figli)
+        )
         return Response(status=204)
 
 

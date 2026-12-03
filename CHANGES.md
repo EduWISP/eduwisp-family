@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Blocco delle chiamate in uscita con una rubrica cifrata di chi il figlio può sempre chiamare (ADR-0029); nessun registro delle chiamate. / *Outgoing call blocking with an encrypted always-allowed list; no call log.*
 - Elenco delle app installate e approvate **cifrato** nel database. / *Installed and approved app lists encrypted at rest.*
 - Luoghi salvati («casa», «nonni», «scuola»), cifrati; nessuno storico di quando il figlio ci va. / *Saved places, encrypted, no visit history.*
 - App nuove da approvare (acceso in partenza): quelle presenti al collegamento restano libere, le successive aspettano il familiare, che riceve un avviso. / *New apps need a parent's approval; existing apps stay allowed.*
