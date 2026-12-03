@@ -49,6 +49,7 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `PUT figli/<id>/regole` | aggiorna solo i campi presenti |
 | `POST figli/<id>/app-nuova` (`pacchetto`, `minuti`: null libera, 0 bloccata) | decide un'app nuova; il telefono blocca quelle fuori da `app_approvate` |
 | `POST figli/<id>/luoghi` (`nome`, `lat`, `lon`, `raggio`) · `DELETE luoghi/<id>` | luoghi salvati, al massimo 20 |
+| `POST figli/<id>/numeri` (`nome`, `numero`) · `DELETE numeri/<id>` | chi il figlio può sempre chiamare, al massimo 50; `blocca_chiamate` nelle regole. Lo stato `chiamate` di ogni dispositivo è `ready`, `missing` o `unsupported` |
 | `PUT figli/<id>/pin` (`impronta`: `v2:<giri>:<sale>:<hash>`) | PIN del genitore, mai in chiaro; i dispositivi lo ricevono in `pin` |
 | `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |

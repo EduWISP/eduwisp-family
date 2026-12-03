@@ -94,6 +94,8 @@ class Rules(models.Model):
     # Anche questo elenco dice quali app usa il figlio: cifrato come quello installato.
     approved_encrypted = models.TextField(blank=True, editable=False)
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
+    # Chiamate in uscita: passano solo le emergenze e la rubrica dei familiari (ADR-0029).
+    block_calls = models.BooleanField("blocca le chiamate", default=False)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
     # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
@@ -161,6 +163,7 @@ class FamilyDevice(models.Model):
     location_consent = models.BooleanField(
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
+    calls_state = models.CharField("blocco delle chiamate", max_length=12, blank=True)
     removal_requested_at = models.DateTimeField("rimozione chiesta il", null=True, blank=True)
     released_at = models.DateTimeField("rimozione confermata il", null=True, blank=True)
     silent_alerted_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -190,6 +193,14 @@ class FamilyDevice(models.Model):
         return self.location_enabled and (
             not self.child.is_adult(today) or self.location_consent is True
         )
+
+
+class CallsState(models.TextChoices):
+    """Cosa può fare il dispositivo con le chiamate, come lo dichiara la sua app."""
+
+    NON_SUPPORTATO = "unsupported", "non può bloccare le chiamate"
+    DA_ATTIVARE = "missing", "permesso da attivare"
+    PRONTO = "ready", "pronto"
 
 
 class PairingCode(models.Model):
@@ -299,6 +310,32 @@ class Place(models.Model):
 
     def leggi(self):
         """{"nome", "lat", "lon", "raggio"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
+
+
+class AllowedNumber(models.Model):
+    """Numero che il figlio può sempre chiamare (genitori, nonni, fratelli): nome e numero di
+    un'altra persona, quindi **cifrati**. Nessun registro delle chiamate (ADR-0029)."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="allowed_numbers")
+    data_encrypted = models.TextField(editable=False)
+
+    class Meta:
+        verbose_name = "numero sempre consentito"
+        verbose_name_plural = "numeri sempre consentiti"
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"Numero per {self.child}"
+
+    def _contesto(self):
+        return f"eduwisp_family.AllowedNumber:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"nome", "numero"} in chiaro, solo in memoria."""
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
 
 
