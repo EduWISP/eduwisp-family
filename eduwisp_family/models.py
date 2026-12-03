@@ -23,6 +23,14 @@ ACCESSI_GIORNI = 90
 """Registro di chi ha visto la posizione, poi cancellato."""
 
 
+def scrivi_json(valore, contesto):
+    return cifratura.cifra(json.dumps(valore), contesto)
+
+
+def leggi_json(cifrato, contesto, vuoto):
+    return json.loads(cifratura.decifra(cifrato, contesto)) if cifrato else vuoto
+
+
 class Child(models.Model):
     """Figlio nel Family Control: lo crea il genitore, nessun legame con la scuola."""
 
@@ -78,9 +86,18 @@ class Rules(models.Model):
     bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
     bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
     blocked_apps = models.JSONField("app bloccate", default=list, blank=True)
+    # Con «solo le scelte» tutto è bloccato, anche le app nuove, tranne queste e quelle a tempo.
+    only_chosen = models.BooleanField("solo le app scelte", default=False)
+    chosen_apps = models.JSONField("app scelte", default=list, blank=True)
+    # In partenza tutto è libero, ma un'app installata dopo il collegamento va approvata.
+    approve_new = models.BooleanField("approva le app nuove", default=True)
+    # Anche questo elenco dice quali app usa il figlio: cifrato come quello installato.
+    approved_encrypted = models.TextField(blank=True, editable=False)
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
+    # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
+    pin_encrypted = models.TextField(blank=True, editable=False)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -91,18 +108,56 @@ class Rules(models.Model):
     def __str__(self):
         return f"Regole di {self.child}"
 
+    @property
+    def approved_apps(self):
+        """App già viste o approvate, in chiaro solo in memoria."""
+        return leggi_json(self.approved_encrypted, f"eduwisp_family.Rules.app:{self.child_id}", [])
+
+    @approved_apps.setter
+    def approved_apps(self, valore):
+        self.approved_encrypted = scrivi_json(valore, f"eduwisp_family.Rules.app:{self.child_id}")
+
+    def _contesto_pin(self):
+        return f"eduwisp_family.Rules.pin:{self.child_id}"
+
+    def scrivi_pin(self, impronta):
+        self.pin_encrypted = cifratura.cifra(impronta, self._contesto_pin())
+
+    def leggi_pin(self):
+        """Impronta del PIN da dare ai dispositivi del figlio, o None."""
+        if not self.pin_encrypted:
+            return None
+        return cifratura.decifra(self.pin_encrypted, self._contesto_pin())
+
+
+class DeviceKind(models.TextChoices):
+    TELEFONO = "phone", "telefono"
+    TABLET = "tablet", "tablet"
+
 
 class FamilyDevice(models.Model):
-    """Telefono del figlio collegato con un codice (ADR-0024)."""
+    """Telefono o tablet personale del figlio, collegato con un codice (ADR-0024)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="devices")
+    kind = models.CharField(
+        "tipo", max_length=10, choices=DeviceKind.choices, default=DeviceKind.TELEFONO
+    )
     model = models.CharField("modello", max_length=64, blank=True)
     app_version = models.CharField("versione dell'app", max_length=32, blank=True)
     secret_hash = models.CharField(max_length=64, editable=False)
     paired_at = models.DateTimeField("collegato il", auto_now_add=True)
     last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
+    # Solo l'elenco attuale, {pacchetto: nome}, cifrato: può rivelare salute, fede o abitudini.
+    installed_encrypted = models.TextField(blank=True, editable=False)
+    # Primo elenco ricevuto: quelle app c'erano già e sono approvate.
+    apps_baseline = models.BooleanField(default=False, editable=False)
+    location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
+    live_until = models.DateTimeField(null=True, blank=True, editable=False)
+    daily_limit_minutes = models.PositiveIntegerField(
+        "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True
+    )
     location_consent = models.BooleanField(
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
@@ -117,9 +172,24 @@ class FamilyDevice(models.Model):
     def __str__(self):
         return f"{self.model or 'Telefono'} di {self.child}"
 
+    @property
+    def installed_apps(self):
+        """{pacchetto: nome} in chiaro solo in memoria."""
+        return leggi_json(
+            self.installed_encrypted, f"eduwisp_family.FamilyDevice.app:{self.pk}", {}
+        )
+
+    @installed_apps.setter
+    def installed_apps(self, valore):
+        contesto = f"eduwisp_family.FamilyDevice.app:{self.pk}"
+        self.installed_encrypted = scrivi_json(valore, contesto)
+
     def location_allowed(self, today=None):
-        """Sotto i 18 anni sempre (visibile al figlio); dopo solo con il suo consenso."""
-        return not self.child.is_adult(today) or self.location_consent is True
+        """Solo se il familiare la tiene accesa su questo dispositivo (sempre visibile al
+        figlio); dai 18 anni serve anche il consenso del ragazzo."""
+        return self.location_enabled and (
+            not self.child.is_adult(today) or self.location_consent is True
+        )
 
 
 class PairingCode(models.Model):
@@ -203,6 +273,35 @@ class LastLocation(models.Model):
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto(self.device_id)))
 
 
+class Place(models.Model):
+    """Luogo salvato da un familiare («casa», «nonni», «scuola»): nome e coordinate **cifrati**.
+
+    Non si registra mai quando il figlio ci va: il confronto con l'ultima posizione lo fa l'app
+    del genitore, sul momento.
+    """
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="places")
+    data_encrypted = models.TextField(editable=False)
+
+    class Meta:
+        verbose_name = "luogo salvato"
+        verbose_name_plural = "luoghi salvati"
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"Luogo di {self.child}"
+
+    def _contesto(self):
+        return f"eduwisp_family.Place:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"nome", "lat", "lon", "raggio"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
+
+
 class LocationView(models.Model):
     """Chi ha visto la posizione del figlio e quando (senza coordinate), per la trasparenza tra
     familiari e per dimostrare il rispetto del GDPR. Conservato [ACCESSI_GIORNI] giorni."""
@@ -250,11 +349,17 @@ class RequestStatus(models.TextChoices):
 
 
 class ExtraTimeRequest(models.Model):
-    """Richiesta di tempo extra dal figlio, decisa da un familiare."""
+    """Tempo extra: chiesto dal figlio e deciso da un familiare, o concesso direttamente.
+
+    Con [package] vale solo per quell'app, a partire da [start_seconds] di uso di oggi.
+    """
 
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="extra_requests")
     device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
     minutes = models.PositiveIntegerField()
+    package = models.CharField("solo per l'app", max_length=255, blank=True)
+    app_name = models.CharField("nome dell'app", max_length=100, blank=True)
+    start_seconds = models.PositiveIntegerField(null=True, blank=True, editable=False)
     note = models.CharField(max_length=200, blank=True)
     status = models.CharField(
         max_length=10, choices=RequestStatus.choices, default=RequestStatus.IN_ATTESA
@@ -279,6 +384,7 @@ class AlertKind(models.TextChoices):
     SILENZIO = "silent", "il telefono non comunica"
     RIMOZIONE = "removal", "il figlio chiede di disinstallare"
     TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
+    NUOVA_APP = "new_app", "nuova app da approvare"
     FAMILIARE = "guardian", "un familiare si è aggiunto"
 
 

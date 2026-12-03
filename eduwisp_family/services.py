@@ -2,12 +2,13 @@
 # Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
 """Regole del Family Control (ADR-0024), indipendenti dalle viste."""
 
+import re
 import secrets
 from datetime import time, timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Sum
 from django.utils import timezone
 from eduwisp_devices.secrets import check_secret, hash_secret, new_secret
 
@@ -18,12 +19,14 @@ from .models import (
     AlertKind,
     Child,
     ChildGuardian,
+    DeviceKind,
     ExtraTimeRequest,
     FamilyDevice,
     GuardianInvite,
     LastLocation,
     LocationView,
     PairingCode,
+    Place,
     RequestStatus,
     Rules,
     UsageDay,
@@ -37,6 +40,8 @@ SILENZIO = timedelta(minutes=30)
 """Dopo quanto un telefono che non comunica fa scattare l'avviso."""
 PAUSA_MASSIMA = timedelta(hours=24)
 EXTRA_MASSIMO = 240
+DAL_VIVO = timedelta(minutes=5)
+"""Durata della posizione in tempo reale: poi si torna da soli al ritmo normale."""
 PROTEZIONI = ("admin", "accessibility", "location", "usage_access", "notification")
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
@@ -186,6 +191,20 @@ def set_rules(child, data):
         raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
     if "app_bloccate" in data:
         r.blocked_apps = _app_list(data["app_bloccate"], "App bloccate")
+    if "solo_scelte" in data:
+        if not isinstance(data["solo_scelte"], bool):
+            raise ValidationError("Solo le app scelte: vero o falso.")
+        r.only_chosen = data["solo_scelte"]
+    if "approva_nuove" in data:
+        if not isinstance(data["approva_nuove"], bool):
+            raise ValidationError("Approva le app nuove: vero o falso.")
+        if data["approva_nuove"] and not r.approve_new:
+            # Riaccendendola, le app arrivate nel frattempo non si bloccano tutte insieme.
+            presenti = {p for d in child.devices.all() for p in d.installed_apps}
+            r.approved_apps = sorted(set(r.approved_apps) | presenti)
+        r.approve_new = data["approva_nuove"]
+    if "app_scelte" in data:
+        r.chosen_apps = _app_list(data["app_scelte"], "App scelte")
     if "sempre_consentite" in data:
         r.always_allowed = _app_list(data["sempre_consentite"], "App sempre consentite")
     if "limiti_app" in data:
@@ -198,6 +217,23 @@ def set_rules(child, data):
         r.app_limits = dict(sorted(limiti.items())[:200])
     r.version += 1
     r.save()
+    return r
+
+
+PIN_IMPRONTA = re.compile(r"v2:(\d{6,7}):[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]{43}=")
+PIN_GIRI = (600_000, 2_000_000)
+
+
+def set_pin(child, impronta):
+    """PIN scelto dal familiare nella sua app: qui arriva solo l'impronta, mai il PIN."""
+    m = PIN_IMPRONTA.fullmatch(impronta) if isinstance(impronta, str) else None
+    if m is None or not PIN_GIRI[0] <= int(m[1]) <= PIN_GIRI[1]:
+        raise ValidationError("PIN non valido.")
+    with transaction.atomic():
+        r = Rules.objects.select_for_update().get(child=child)
+        r.scrivi_pin(impronta)
+        r.version += 1
+        r.save(update_fields=["pin_encrypted", "version", "updated_at"])
     return r
 
 
@@ -214,14 +250,150 @@ def pause(child, minutes, now=None):
     return r
 
 
+def _uso_oggi(child, now, escluso=None):
+    """Secondi di oggi per app, sommati sui dispositivi del figlio (tranne [escluso])."""
+    righe = UsageDay.objects.filter(device__child=child, day=timezone.localdate(now))
+    if escluso is not None:
+        righe = righe.exclude(device=escluso)
+    return dict(
+        righe.order_by("package")
+        .values("package")
+        .annotate(s=Sum("seconds"))
+        .values_list("package", "s")
+    )
+
+
+def _inizio_extra(child, package, now):
+    """Da quanti secondi di uso parte l'extra: adesso, o la fine dell'extra precedente."""
+    fine = [e["da"] + e["minuti"] * 60 for e in extra_apps_today(child, now).get(package, [])]
+    return max([_uso_oggi(child, now).get(package, 0), *fine])
+
+
+def _minuti_extra(minutes):
+    if type(minutes) is not int or not 0 < minutes <= EXTRA_MASSIMO:
+        raise ValidationError(f"Minuti tra 1 e {EXTRA_MASSIMO}.")
+    return minutes
+
+
+def _app(package, name):
+    if not isinstance(package or "", str) or len(package or "") > 255:
+        raise ValidationError("App non valida.")
+    return {"package": package or "", "app_name": str(name or "")[:100] if package else ""}
+
+
+@transaction.atomic
+def grant_extra(user, child, minutes, package="", name="", now=None):
+    """Il familiare concede tempo extra per oggi, per tutto o per una sola app."""
+    now = now or timezone.now()
+    child_for(user, child.pk)
+    _minuti_extra(minutes)
+    app = _app(package, name)
+    Rules.objects.select_for_update().get(child=child)
+    extra = ExtraTimeRequest.objects.create(
+        child=child,
+        minutes=minutes,
+        status=RequestStatus.APPROVATA,
+        decided_by=user,
+        decided_at=now,
+        start_seconds=_inizio_extra(child, app["package"], now) if app["package"] else None,
+        **app,
+    )
+    _cambiate(child)
+    return extra
+
+
+def live_seconds(device, now=None):
+    """Secondi che restano alla posizione in tempo reale chiesta da un familiare."""
+    now = now or timezone.now()
+    if device.live_until is None or not device.location_allowed(timezone.localdate(now)):
+        return 0
+    return max(0, int((device.live_until - now).total_seconds()))
+
+
+def follow_now(user, device, now=None):
+    """Posizione in tempo reale per pochi minuti: il figlio lo vede nella notifica."""
+    now = now or timezone.now()
+    child_for(user, device.child_id)
+    if not device.location_allowed(timezone.localdate(now)):
+        raise ValidationError("La posizione di questo dispositivo è spenta.")
+    device.live_until = now + DAL_VIVO
+    device.save(update_fields=["live_until"])
+    record_location_view(user, device.child, now)
+    return device
+
+
+def device_news(device, now=None):
+    """Risposta minima e frequente: dice solo se c'è qualcosa di nuovo da leggere."""
+    return {"versione": device.child.rules.version, "dal_vivo": live_seconds(device, now)}
+
+
+LUOGHI_MASSIMO = 20
+
+
+@transaction.atomic
+def add_place(child, data):
+    """Luogo salvato: nome, coordinate e raggio in metri (da 50 a 1000)."""
+    nome = data.get("nome")
+    if not isinstance(nome, str) or not nome.strip():
+        raise ValidationError("Il nome del luogo è obbligatorio.")
+    try:
+        lat, lon = float(data["lat"]), float(data["lon"])
+        raggio = int(data.get("raggio", 150))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValidationError("Luogo: lat, lon e raggio numerici.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 50 <= raggio <= 1000):
+        raise ValidationError("Luogo fuori scala.")
+    Child.objects.select_for_update().get(pk=child.pk)
+    if child.places.count() >= LUOGHI_MASSIMO:
+        raise ValidationError(f"Al massimo {LUOGHI_MASSIMO} luoghi.")
+    luogo = Place(child=child)
+    luogo.scrivi({"nome": nome.strip()[:40], "lat": lat, "lon": lon, "raggio": raggio})
+    luogo.save()
+    _cambiate(child)
+    return luogo
+
+
+def remove_place(user, place):
+    child_for(user, place.child_id)
+    place.delete()
+    _cambiate(place.child)
+
+
+def set_device(user, device, data):
+    """Posizione e limite di un singolo dispositivo; solo i campi presenti in [data]."""
+    child_for(user, device.child_id)
+    if "posizione" in data:
+        if not isinstance(data["posizione"], bool):
+            raise ValidationError("Posizione: vero o falso.")
+        device.location_enabled = data["posizione"]
+    if "limite_giornaliero" in data:
+        v = data["limite_giornaliero"]
+        if v is not None and (type(v) is not int or not 0 <= v <= 24 * 60):
+            raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
+        device.daily_limit_minutes = v
+    with transaction.atomic():
+        device.save(update_fields=["location_enabled", "daily_limit_minutes"])
+        if not device.location_enabled:
+            LastLocation.objects.filter(device=device).delete()
+        _cambiate(device.child)
+    return device
+
+
+@transaction.atomic
 def decide_extra(user, richiesta, approve, now=None):
+    now = now or timezone.now()
+    # Due familiari possono decidere insieme: vale la prima decisione.
+    Rules.objects.select_for_update().get(child_id=richiesta.child_id)
+    richiesta.refresh_from_db()
     if richiesta.status != RequestStatus.IN_ATTESA:
         raise ValidationError("La richiesta è già stata decisa.")
     child_for(user, richiesta.child_id)
     richiesta.status = RequestStatus.APPROVATA if approve else RequestStatus.RESPINTA
     richiesta.decided_by = user
-    richiesta.decided_at = now or timezone.now()
-    richiesta.save(update_fields=["status", "decided_by", "decided_at"])
+    if approve and richiesta.package:
+        richiesta.start_seconds = _inizio_extra(richiesta.child, richiesta.package, now)
+    richiesta.decided_at = now
+    richiesta.save(update_fields=["status", "decided_by", "decided_at", "start_seconds"])
     # Il telefono rilegge le regole: il tempo extra approvato vale subito.
     Rules.objects.filter(child_id=richiesta.child_id).update(version=F("version") + 1)
     return richiesta
@@ -245,7 +417,7 @@ def forget_device(user, device):
 
 
 @transaction.atomic
-def pair(codice, model="", app_version="", now=None):
+def pair(codice, model="", app_version="", kind="", now=None):
     """Codice monouso → telefono collegato e credenziale (mostrata una sola volta)."""
     now = now or timezone.now()
     codice = (codice or "").strip().upper().replace(" ", "").replace("-", "")
@@ -259,8 +431,12 @@ def pair(codice, model="", app_version="", now=None):
     pc.used_at = now
     pc.save(update_fields=["used_at"])
     segreto = new_secret()
+    tipo = DeviceKind.TABLET if kind == DeviceKind.TABLET else DeviceKind.TELEFONO
     device = FamilyDevice.objects.create(
         child=pc.child,
+        kind=tipo,
+        # Sui tablet la posizione parte spenta: la accende il familiare, se vuole.
+        location_enabled=tipo != DeviceKind.TABLET,
         model=(model or "")[:64],
         app_version=(app_version or "")[:32],
         secret_hash=hash_secret(segreto),
@@ -278,14 +454,25 @@ def device_from_token(credenziale):
     return device if check_secret(segreto, device.secret_hash) else None
 
 
-def extra_minutes_today(child, now=None):
+def _extra_oggi(child, now):
     now = timezone.localtime(now or timezone.now())
     inizio = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return sum(
-        ExtraTimeRequest.objects.filter(
-            child=child, status=RequestStatus.APPROVATA, decided_at__gte=inizio
-        ).values_list("minutes", flat=True)
+    return ExtraTimeRequest.objects.filter(
+        child=child, status=RequestStatus.APPROVATA, decided_at__gte=inizio
     )
+
+
+def extra_minutes_today(child, now=None):
+    """Minuti extra di oggi validi per tutte le app."""
+    return sum(_extra_oggi(child, now).filter(package="").values_list("minutes", flat=True))
+
+
+def extra_apps_today(child, now=None):
+    """Extra di oggi per singola app: {app: [{"da": secondi di uso, "minuti": n}]}."""
+    per_app = {}
+    for e in _extra_oggi(child, now).exclude(package="").order_by("start_seconds", "pk"):
+        per_app.setdefault(e.package, []).append({"da": e.start_seconds or 0, "minuti": e.minutes})
+    return per_app
 
 
 def rules_for_device(device, now=None):
@@ -303,18 +490,105 @@ def rules_for_device(device, now=None):
         ),
         "limite_giornaliero": r.daily_limit_minutes,
         "tempo_extra_oggi": extra_minutes_today(child, now),
+        # Vale solo per questo giorno: un telefono senza rete non riusa l'extra di ieri.
+        "giorno": timezone.localdate(now).isoformat(),
+        "tempo_extra_app": extra_apps_today(child, now),
+        "limite_dispositivo": device.daily_limit_minutes,
+        # Il limite è unico per tutti i dispositivi personali del figlio.
+        "uso_altri": _uso_oggi(child, now, escluso=device),
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
         "app_bloccate": r.blocked_apps,
+        "solo_scelte": r.only_chosen,
+        "app_scelte": r.chosen_apps,
+        # null: nessuna approvazione richiesta, o elenco di partenza non ancora ricevuto.
+        "app_approvate": r.approved_apps if r.approve_new and device.apps_baseline else None,
         "limiti_app": r.app_limits,
         "sempre_consentite": r.always_allowed,
         "pausa_fino": r.pause_until.isoformat() if r.pause_until and r.pause_until > now else None,
         "posizione": device.location_allowed(timezone.localdate(now)),
         "maggiorenne": adulto,
+        "dal_vivo": live_seconds(device, now),
+        # Solo i nomi: il figlio sa quali luoghi i familiari hanno salvato.
+        "luoghi": [p.leggi()["nome"] for p in child.places.all()],
+        "pin": None if adulto else r.leggi_pin(),
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,
     }
+
+
+def _app_installate(value):
+    if not isinstance(value, list):
+        raise ValidationError("app: elenco non valido.")
+    app = {}
+    for voce in value[:500]:
+        try:
+            pacchetto = str(voce["pacchetto"])
+            app[pacchetto[:255]] = str(voce.get("nome") or pacchetto)[:100]
+        except (KeyError, TypeError, AttributeError):
+            raise ValidationError("app: pacchetto e nome.") from None
+    return app
+
+
+def _aggiorna_app(device, app):
+    """Elenco nuovo del dispositivo: il primo fa da base, dopo le app mai viste si segnalano."""
+    r = Rules.objects.select_for_update().get(child=device.child)
+    viste = set(r.approved_apps)
+    if not device.apps_baseline:
+        r.approved_apps = sorted(viste | set(app))[:2000]
+        r.version += 1
+        r.save(update_fields=["approved_encrypted", "version", "updated_at"])
+    elif r.approve_new:
+        for pacchetto, nome in app.items():
+            if pacchetto not in viste and pacchetto not in device.installed_apps:
+                _alert(device, AlertKind.NUOVA_APP, nome)
+    device.installed_apps = app
+    device.apps_baseline = True
+    device.save(update_fields=["installed_encrypted", "apps_baseline"])
+
+
+def apps_to_approve(child):
+    """App installate dopo il collegamento e non ancora decise dal familiare."""
+    if not child.rules.approve_new:
+        return []
+    viste = set(child.rules.approved_apps)
+    return [a for a in installed_apps(child) if a["pacchetto"] not in viste]
+
+
+@transaction.atomic
+def decide_new_app(child, package, minutes):
+    """Nuova app: libera (``None``), bloccata (0) o con un tempo al giorno."""
+    if not isinstance(package, str) or not 0 < len(package) <= 255:
+        raise ValidationError("App non valida.")
+    if minutes is not None and (type(minutes) is not int or not 0 <= minutes <= 24 * 60):
+        raise ValidationError("Minuti tra 0 e 1440, oppure nessuno.")
+    r = Rules.objects.select_for_update().get(child=child)
+    r.approved_apps = sorted(set(r.approved_apps) | {package})
+    r.blocked_apps = sorted(
+        set(r.blocked_apps) - {package} | ({package} if minutes == 0 else set())
+    )
+    r.chosen_apps = sorted(
+        set(r.chosen_apps) - {package} | ({package} if minutes is None else set())
+    )
+    r.app_limits = {k: v for k, v in r.app_limits.items() if k != package}
+    if minutes:
+        r.app_limits[package] = minutes
+    r.version += 1
+    r.save()
+    return r
+
+
+def installed_apps(child):
+    """App installate sui dispositivi del figlio, per nome: [{pacchetto, nome, dispositivi}]."""
+    tutte = {}
+    for d in child.devices.filter(released_at__isnull=True).order_by("paired_at"):
+        for pacchetto, nome in d.installed_apps.items():
+            voce = tutte.setdefault(
+                pacchetto, {"pacchetto": pacchetto, "nome": nome, "dispositivi": []}
+            )
+            voce["dispositivi"].append(str(d.pk))
+    return sorted(tutte.values(), key=lambda a: (a["nome"].lower(), a["pacchetto"]))
 
 
 def _alert(device, kind, detail=""):
@@ -330,7 +604,12 @@ def report(device, data, now=None):
     protezioni = data.get("protezioni") or {}
     if not isinstance(protezioni, dict):
         raise ValidationError("protezioni: oggetto non valido.")
-    attuali = {k: bool(protezioni.get(k)) for k in PROTEZIONI if k in protezioni}
+    attuali = {
+        k: bool(protezioni.get(k))
+        for k in PROTEZIONI
+        # Se la posizione non serve, il permesso mancante non è una protezione spenta.
+        if k in protezioni and (k != "location" or device.location_allowed(oggi))
+    }
     spente = [k for k, v in attuali.items() if not v and precedenti.get(k, True)]
     if spente and device.released_at is None and not device.child.is_adult(oggi):
         _alert(device, AlertKind.PROTEZIONE, ", ".join(spente))
@@ -354,6 +633,9 @@ def report(device, data, now=None):
     elif not device.location_allowed(oggi):
         LastLocation.objects.filter(device=device).delete()
 
+    if "app" in data:
+        _aggiorna_app(device, _app_installate(data["app"]))
+
     uso = data.get("uso") or []
     if not isinstance(uso, list):
         raise ValidationError("uso: elenco non valido.")
@@ -372,15 +654,17 @@ def report(device, data, now=None):
     return device
 
 
-def request_extra(device, minutes, note="", now=None):
-    if not isinstance(minutes, int) or not 0 < minutes <= EXTRA_MASSIMO:
-        raise ValidationError(f"Minuti tra 1 e {EXTRA_MASSIMO}.")
-    if ExtraTimeRequest.objects.filter(child=device.child, status=RequestStatus.IN_ATTESA).exists():
+def request_extra(device, minutes, note="", package="", name="", now=None):
+    _minuti_extra(minutes)
+    app = _app(package, name)
+    in_attesa = ExtraTimeRequest.objects.filter(child=device.child, status=RequestStatus.IN_ATTESA)
+    if in_attesa.filter(package=app["package"]).exists() or in_attesa.count() >= 10:
         raise ValidationError("C'è già una richiesta in attesa.")
     r = ExtraTimeRequest.objects.create(
-        child=device.child, device=device, minutes=minutes, note=(note or "")[:200]
+        child=device.child, device=device, minutes=minutes, note=(note or "")[:200], **app
     )
-    _alert(device, AlertKind.TEMPO_EXTRA, f"{minutes} minuti")
+    per = app["app_name"] or app["package"]
+    _alert(device, AlertKind.TEMPO_EXTRA, f"{minutes} minuti" + (f" · {per}" if per else ""))
     return r
 
 

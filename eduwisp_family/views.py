@@ -30,6 +30,7 @@ from .models import (
     ExtraTimeRequest,
     FamilyDevice,
     LastLocation,
+    Place,
     RequestStatus,
     UsageDay,
 )
@@ -91,6 +92,7 @@ class Collega(_Base):
             request.data.get("codice"),
             request.data.get("modello", ""),
             request.data.get("versione", ""),
+            request.data.get("tipo", ""),
         )
         return Response(
             {"telefono": str(device.pk), "token": token, "figlio": device.child.name}, status=201
@@ -102,6 +104,11 @@ class Regole(DeviceView):
         return Response(services.rules_for_device(request.auth))
 
 
+class Novita(DeviceView):
+    def get(self, request):
+        return Response(services.device_news(request.auth))
+
+
 class Stato(DeviceView):
     def post(self, request):
         device = services.report(request.auth, request.data)
@@ -111,7 +118,11 @@ class Stato(DeviceView):
 class TempoExtra(DeviceView):
     def post(self, request):
         r = services.request_extra(
-            request.auth, request.data.get("minuti"), request.data.get("nota", "")
+            request.auth,
+            request.data.get("minuti"),
+            request.data.get("nota", ""),
+            request.data.get("pacchetto", ""),
+            request.data.get("nome", ""),
         )
         return Response({"richiesta": r.pk, "stato": r.status}, status=201)
 
@@ -165,6 +176,10 @@ def _dispositivo(d, now, chi=None):
     return {
         "id": str(d.pk),
         "modello": d.model,
+        "tipo": d.kind,
+        "posizione_attiva": d.location_enabled,
+        "dal_vivo": services.live_seconds(d, now),
+        "limite_giornaliero": d.daily_limit_minutes,
         "versione": d.app_version,
         "collegato_il": d.paired_at.isoformat(),
         "ultimo_contatto": d.last_seen_at.isoformat() if d.last_seen_at else None,
@@ -198,6 +213,9 @@ def _regole(r):
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
         "app_bloccate": r.blocked_apps,
+        "solo_scelte": r.only_chosen,
+        "app_scelte": r.chosen_apps,
+        "approva_nuove": r.approve_new,
         "limiti_app": r.app_limits,
         "sempre_consentite": r.always_allowed,
         "pausa_fino": r.pause_until.isoformat()
@@ -220,12 +238,22 @@ def _figlio(child, now, dettaglio=False, chi=None):
     if dettaglio:
         dati |= {
             "regole": _regole(child.rules),
+            "pin_impostato": bool(child.rules.pin_encrypted),
             "tempo_extra_oggi": services.extra_minutes_today(child, now),
+            "tempo_extra_app": {
+                p: sum(e["minuti"] for e in extra)
+                for p, extra in services.extra_apps_today(child, now).items()
+            },
             "uso": _uso(child, 7, oggi),
+            "app_installate": services.installed_apps(child),
+            "luoghi": [{"id": p.pk} | p.leggi() for p in child.places.all()],
+            "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
                     "id": r.pk,
                     "minuti": r.minutes,
+                    "pacchetto": r.package,
+                    "nome": r.app_name,
                     "nota": r.note,
                     "stato": r.status,
                     "il": r.created_at.isoformat(),
@@ -300,10 +328,51 @@ class RegoleFiglio(ParentView):
         return Response(_regole(r))
 
 
+class Luoghi(ParentView):
+    def post(self, request, pk):
+        luogo = services.add_place(self.child(pk), request.data)
+        return Response({"id": luogo.pk} | luogo.leggi(), status=201)
+
+
+class Luogo(ParentView):
+    def delete(self, request, pk):
+        luogo = get_object_or_404(Place, pk=pk, child__in=services.children_for(request.user))
+        services.remove_place(request.user, luogo)
+        return Response(status=204)
+
+
+class NuovaApp(ParentView):
+    def post(self, request, pk):
+        if "minuti" not in request.data:
+            raise ValidationError("Minuti: 0 per bloccare, null per lasciarla libera.")
+        r = services.decide_new_app(
+            self.child(pk), request.data.get("pacchetto"), request.data["minuti"]
+        )
+        return Response(_regole(r))
+
+
+class Pin(ParentView):
+    def put(self, request, pk):
+        services.set_pin(self.child(pk), request.data.get("impronta"))
+        return Response(status=204)
+
+
 class Pausa(ParentView):
     def post(self, request, pk):
         r = services.pause(self.child(pk), request.data.get("minuti"))
         return Response(_regole(r))
+
+
+class ConcediTempoExtra(ParentView):
+    def post(self, request, pk):
+        e = services.grant_extra(
+            request.user,
+            self.child(pk),
+            request.data.get("minuti"),
+            request.data.get("pacchetto", ""),
+            request.data.get("nome", ""),
+        )
+        return Response({"richiesta": e.pk, "stato": e.status}, status=201)
 
 
 class DecidiTempoExtra(ParentView):
@@ -313,6 +382,15 @@ class DecidiTempoExtra(ParentView):
         )
         services.decide_extra(request.user, richiesta, request.data.get("approva") is True)
         return Response({"stato": richiesta.status})
+
+
+class SeguiOra(ParentView):
+    def post(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.follow_now(request.user, device)
+        return Response({"dal_vivo": services.live_seconds(device)})
 
 
 class ConsentiRimozione(ParentView):
@@ -349,6 +427,13 @@ class Esci(ParentView):
 
 
 class Telefono(ParentView):
+    def put(self, request, pk):
+        device = get_object_or_404(
+            FamilyDevice, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.set_device(request.user, device, request.data)
+        return Response(_dispositivo(device, timezone.now()))
+
     def delete(self, request, pk):
         device = get_object_or_404(
             FamilyDevice, pk=pk, child__in=services.children_for(request.user)
