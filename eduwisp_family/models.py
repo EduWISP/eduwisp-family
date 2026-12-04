@@ -96,6 +96,8 @@ class Rules(models.Model):
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     # Chiamate in uscita: passano solo le emergenze e la rubrica dei familiari (ADR-0029).
     block_calls = models.BooleanField("blocca le chiamate", default=False)
+    # Aggiornamenti di sicurezza installati senza aspettare il genitore (ADR-0034), sempre solo se firmati.
+    auto_security_updates = models.BooleanField("installa da solo gli aggiornamenti di sicurezza", default=False)
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
     # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
@@ -165,6 +167,9 @@ class FamilyDevice(models.Model):
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
     calls_state = models.CharField("blocco delle chiamate", max_length=12, blank=True)
+    # Aggiornamenti automatici firmati (ADR-0034): versione verificata dal dispositivo e versione autorizzata dal genitore.
+    update_available = models.CharField("aggiornamento disponibile", max_length=32, blank=True)
+    update_authorized = models.CharField("aggiornamento autorizzato", max_length=32, blank=True)
     removal_requested_at = models.DateTimeField("rimozione chiesta il", null=True, blank=True)
     released_at = models.DateTimeField("rimozione confermata il", null=True, blank=True)
     silent_alerted_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -424,6 +429,7 @@ class AlertKind(models.TextChoices):
     TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
     NUOVA_APP = "new_app", "nuova app da approvare"
     FAMILIARE = "guardian", "un familiare si è aggiunto"
+    AGGIORNAMENTO = "update", "aggiornamento da autorizzare"
 
 
 class Alert(models.Model):

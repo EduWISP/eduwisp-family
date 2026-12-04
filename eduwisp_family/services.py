@@ -423,8 +423,12 @@ def set_device(user, device, data):
         if v is not None and (type(v) is not int or not 0 <= v <= 24 * 60):
             raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
         device.daily_limit_minutes = v
+    campi = ["location_enabled", "daily_limit_minutes"]
+    if data.get("autorizza_aggiornamento") and device.update_available:
+        device.update_authorized = device.update_available
+        campi.append("update_authorized")
     with transaction.atomic():
-        device.save(update_fields=["location_enabled", "daily_limit_minutes"])
+        device.save(update_fields=campi)
         if not device.location_enabled:
             LastLocation.objects.filter(device=device).delete()
         _cambiate(device.child)
@@ -570,6 +574,8 @@ def rules_for_device(device, now=None):
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,
+        # Versione che il genitore ha autorizzato a installare (ADR-0034); vuoto = niente da installare.
+        "aggiornamento_autorizzato": device.update_authorized,
     }
 
 
@@ -650,6 +656,37 @@ def _alert(device, kind, detail=""):
     return Alert.objects.create(child=device.child, device=device, kind=kind, detail=detail[:200])
 
 
+def _versione_valida(v):
+    import re
+    return bool(re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", v or ""))
+
+
+def _piu_recente(nuova, vecchia):
+    """Confronto grezzo per versioni tipo 0.1.0-alpha.2: True se nuova > vecchia."""
+    def chiave(v):
+        base, _, pre = (v or "").partition("-")
+        nums = [int(x) for x in base.split(".") if x.isdigit()]
+        # Nessun suffisso (release piena) viene dopo un -alpha con lo stesso numero.
+        return (nums, 1 if not pre else 0, pre)
+    return chiave(nuova) > chiave(vecchia)
+
+
+def _aggiornamento(device, data, oggi):
+    """Il dispositivo segnala un aggiornamento che ha scaricato e verificato (ADR-0034)."""
+    agg = data.get("aggiornamento")
+    disponibile = (agg.get("disponibile") if isinstance(agg, dict) else agg) or ""
+    if not _versione_valida(disponibile) or not _piu_recente(disponibile, device.app_version):
+        return
+    if disponibile == device.update_available:
+        return
+    device.update_available = disponibile[:32]
+    sicurezza = bool(agg.get("sicurezza")) if isinstance(agg, dict) else False
+    if sicurezza and device.child.rules.auto_security_updates and device.released_at is None:
+        device.update_authorized = device.update_available  # di sicurezza: si installa da solo
+    else:
+        _alert(device, AlertKind.AGGIORNAMENTO, disponibile)
+
+
 @transaction.atomic
 def report(device, data, now=None):
     """Stato periodico del telefono: posizione, uso di oggi, protezioni."""
@@ -684,6 +721,7 @@ def report(device, data, now=None):
     device.last_seen_at = now
     device.silent_alerted_at = None
     device.app_version = str(data.get("versione", device.app_version))[:32]
+    _aggiornamento(device, data, oggi)
     device.save(
         update_fields=[
             "protections",
@@ -691,6 +729,8 @@ def report(device, data, now=None):
             "last_seen_at",
             "silent_alerted_at",
             "app_version",
+            "update_available",
+            "update_authorized",
         ]
     )
 

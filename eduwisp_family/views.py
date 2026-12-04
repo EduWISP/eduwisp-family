@@ -190,6 +190,8 @@ def _dispositivo(d, now, chi=None):
         "posizione": posizione,
         "rimozione_chiesta": d.removal_requested_at is not None and d.released_at is None,
         "rimozione_consentita": d.released_at is not None,
+        "aggiornamento_disponibile": d.update_available,
+        "aggiornamento_autorizzato": d.update_authorized,
     }
 
 

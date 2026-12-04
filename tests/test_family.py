@@ -437,6 +437,37 @@ def test_computer_windows(famiglia):
     assert Alert.objects.filter(kind=AlertKind.PROTEZIONE, detail="service").count() == 1
 
 
+def test_aggiornamento_automatico(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, d = telefono(api, figlio)
+    # Il dispositivo segnala un aggiornamento gia scaricato e verificato.
+    tel.post(P + "telefono/stato", {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.2.0"}}, format="json")
+    scheda = next(x for x in api.get(f"{P}figli/{figlio}").json()["telefoni"] if x["id"] == str(d.pk))
+    assert scheda["aggiornamento_disponibile"] == "0.2.0" and scheda["aggiornamento_autorizzato"] == ""
+    assert Alert.objects.filter(device=d, kind=AlertKind.AGGIORNAMENTO, detail="0.2.0").count() == 1
+    # Finche il genitore non autorizza, il dispositivo non riceve il via libera.
+    assert tel.get(P + "telefono/regole").json().get("aggiornamento_autorizzato", "") == ""
+    # Il genitore autorizza.
+    api.put(f"{P}telefoni/{d.pk}", {"autorizza_aggiornamento": True}, format="json")
+    assert tel.post(P + "telefono/stato", {"versione": "0.1.0"}, format="json").json()["aggiornamento_autorizzato"] == "0.2.0"
+    # Una versione non piu recente di quella installata viene ignorata.
+    d.refresh_from_db(); d.app_version = "0.2.0"; d.update_available = ""; d.save()
+    tel.post(P + "telefono/stato", {"versione": "0.2.0", "aggiornamento": {"disponibile": "0.1.5"}}, format="json")
+    d.refresh_from_db()
+    assert d.update_available == ""
+
+
+def test_aggiornamento_sicurezza_automatico(famiglia):
+    from eduwisp_family.models import Child
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, d = telefono(api, figlio)
+    c = Child.objects.get(pk=figlio); c.rules.auto_security_updates = True; c.rules.save()
+    # Un aggiornamento di sicurezza firmato si autorizza da solo, senza aspettare il genitore.
+    out = tel.post(P + "telefono/stato", {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.1.1", "sicurezza": True}}, format="json")
+    assert out.json()["aggiornamento_autorizzato"] == "0.1.1"
+    assert not Alert.objects.filter(device=d, kind=AlertKind.AGGIORNAMENTO).exists()
+
+
 def test_app_installate(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     uno, d1 = telefono(api, figlio)
