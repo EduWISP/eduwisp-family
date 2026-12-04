@@ -419,6 +419,24 @@ def test_posizione_per_dispositivo(famiglia):
     assert not LastLocation.objects.exists()
 
 
+def test_computer_windows(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    codice = api.post(f"{P}figli/{figlio}/codice").json()["codice"]
+    r = APIClient().post(P + "telefono/collega", {"codice": codice, "tipo": "computer", "modello": "PC"}, format="json")
+    pc = APIClient()
+    pc.credentials(HTTP_AUTHORIZATION="Bearer " + r.json()["token"])
+    stato = {"protezioni": {"service": True, "agent": True}, "uso": [{"pacchetto": "win:chrome.exe", "nome": "Chrome", "secondi": 60}]}
+    # La posizione parte spenta, come sul tablet.
+    assert pc.post(P + "telefono/stato", stato, format="json").json()["posizione"] is False
+    scheda = api.get(f"{P}figli/{figlio}").json()
+    dispositivo = next(d for d in scheda["telefoni"] if d["id"] == r.json()["telefono"])
+    assert dispositivo["tipo"] == "computer" and dispositivo["protetto"] is True
+    # Servizio fermato: avviso ai familiari.
+    stato["protezioni"]["service"] = False
+    pc.post(P + "telefono/stato", stato, format="json")
+    assert Alert.objects.filter(kind=AlertKind.PROTEZIONE, detail="service").count() == 1
+
+
 def test_app_installate(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     uno, d1 = telefono(api, figlio)

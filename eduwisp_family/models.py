@@ -135,10 +135,11 @@ class Rules(models.Model):
 class DeviceKind(models.TextChoices):
     TELEFONO = "phone", "telefono"
     TABLET = "tablet", "tablet"
+    COMPUTER = "computer", "computer"
 
 
 class FamilyDevice(models.Model):
-    """Telefono o tablet personale del figlio, collegato con un codice (ADR-0024)."""
+    """Telefono, tablet o computer personale del figlio, collegato con un codice (ADR-0024)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="devices")

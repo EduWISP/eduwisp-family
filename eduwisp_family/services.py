@@ -44,7 +44,9 @@ PAUSA_MASSIMA = timedelta(hours=24)
 EXTRA_MASSIMO = 240
 DAL_VIVO = timedelta(minutes=5)
 """Durata della posizione in tempo reale: poi si torna da soli al ritmo normale."""
-PROTEZIONI = ("admin", "accessibility", "location", "usage_access", "notification")
+# Android: amministratore, accessibilità, posizione, accesso all'uso, notifiche.
+# Windows: servizio di sistema protetto e agente nella sessione del figlio.
+PROTEZIONI = ("admin", "accessibility", "location", "usage_access", "notification", "service", "agent")
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
 
@@ -481,12 +483,12 @@ def pair(codice, model="", app_version="", kind="", now=None):
     pc.used_at = now
     pc.save(update_fields=["used_at"])
     segreto = new_secret()
-    tipo = DeviceKind.TABLET if kind == DeviceKind.TABLET else DeviceKind.TELEFONO
+    tipo = kind if kind in (DeviceKind.TABLET, DeviceKind.COMPUTER) else DeviceKind.TELEFONO
     device = FamilyDevice.objects.create(
         child=pc.child,
         kind=tipo,
-        # Sui tablet la posizione parte spenta: la accende il familiare, se vuole.
-        location_enabled=tipo != DeviceKind.TABLET,
+        # Su tablet e computer la posizione parte spenta: la accende il familiare, se vuole.
+        location_enabled=tipo == DeviceKind.TELEFONO,
         model=(model or "")[:64],
         app_version=(app_version or "")[:32],
         secret_hash=hash_secret(segreto),
