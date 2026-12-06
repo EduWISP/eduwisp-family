@@ -553,7 +553,7 @@ def test_regole_app_per_dispositivo(famiglia):
     url = f"{P}telefoni/{d_pc.pk}"
     r = api.put(url, {"app_bloccate": ["gioco.exe"], "limiti_app": {"x.exe": 20}}, format="json")
     assert r.status_code == 200
-    assert r.json()["regole_app"]["app_bloccate"] == ["gioco.exe"]
+    assert r.json()["regole"]["app_bloccate"] == ["gioco.exe"]
     assert [a["nome"] for a in r.json()["app_installate"]] == ["Gioco"]
     assert pc.get(P + "telefono/regole").json()["app_bloccate"] == ["gioco.exe"]
     assert tel.get(P + "telefono/regole").json()["app_bloccate"] == []
@@ -562,7 +562,7 @@ def test_regole_app_per_dispositivo(famiglia):
     scheda = api.get(f"{P}figli/{figlio}").json()
     per_id = {t["id"]: t for t in scheda["telefoni"]}
     assert [a["pacchetto"] for a in per_id[str(d_tel.pk)]["app_installate"]] == ["com.video"]
-    assert per_id[str(d_pc.pk)]["regole_app"]["limiti_app"] == {"x.exe": 20}
+    assert per_id[str(d_pc.pk)]["regole"]["limiti_app"] == {"x.exe": 20}
     # App nuova decisa solo per il PC.
     pc.post(
         stato,
@@ -614,6 +614,39 @@ def test_regole_app_per_dispositivo(famiglia):
     nuovo, _ = telefono(api, figlio)
     regole = nuovo.get(P + "telefono/regole").json()
     assert regole["sempre_consentite"] == ["com.mappe"] and regole["app_bloccate"] == []
+
+
+def test_tempo_e_notte_per_dispositivo(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, d_tel = telefono(api, figlio)
+    pc, d_pc = telefono(api, figlio)
+    url = f"{P}telefoni/{d_pc.pk}"
+    r = api.put(
+        url,
+        {"notte_dalle": "21:00", "notte_fino": "07:00", "limite_giornaliero": 60},
+        format="json",
+    )
+    regole = r.json()["regole"]
+    assert (regole["notte_dalle"], regole["notte_fino"], regole["limite_giornaliero"]) == (
+        "21:00",
+        "07:00",
+        60,
+    )
+    assert pc.get(P + "telefono/regole").json()["notte_dalle"] == "21:00"
+    assert pc.get(P + "telefono/regole").json()["limite_dispositivo"] == 60
+    assert tel.get(P + "telefono/regole").json()["notte_dalle"] is None
+    assert api.put(url, {"notte_dalle": None}, format="json").status_code == 400
+    assert api.put(url, {"notte_dalle": "25:00"}, format="json").status_code == 400
+    # «Tutti»: la notte del figlio va su ogni dispositivo e sui nuovi.
+    api.put(
+        f"{P}figli/{figlio}/regole", {"notte_dalle": "22:30", "notte_fino": "06:30"}, format="json"
+    )
+    for t in (tel, pc, telefono(api, figlio)[0]):
+        assert t.get(P + "telefono/regole").json()["notte_fino"] == "06:30"
+    # Il tempo totale del figlio resta comune e non tocca i limiti dei dispositivi.
+    api.put(f"{P}figli/{figlio}/regole", {"limite_giornaliero": 120}, format="json")
+    regole = pc.get(P + "telefono/regole").json()
+    assert regole["limite_giornaliero"] == 120 and regole["limite_dispositivo"] == 60
 
 
 def test_migrazione_regole_app_sui_dispositivi(famiglia):

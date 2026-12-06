@@ -206,6 +206,8 @@ CAMPI_MODELLO = [
     "always_allowed",
 ]
 CAMPI_APP = [*CAMPI_MODELLO, "approved_encrypted"]
+# Anche la notte è per dispositivo, con il modello nelle regole del figlio.
+CAMPI_NOTTE = ["bedtime_start", "bedtime_end"]
 
 
 def _imposta_app(obj, data):
@@ -252,6 +254,7 @@ def set_rules(child, data):
         r.bedtime_end = _ora(data["notte_fino"], "Blocco notturno")
     if (r.bedtime_start is None) != (r.bedtime_end is None):
         raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
+    notte = "notte_dalle" in data or "notte_fino" in data
     if "blocca_chiamate" in data:
         if not isinstance(data["blocca_chiamate"], bool):
             raise ValidationError("Blocca le chiamate: vero o falso.")
@@ -260,13 +263,16 @@ def set_rules(child, data):
         r.block_calls = data["blocca_chiamate"]
     app = {k: data[k] for k in APP_CHIAVI if k in data}
     if app:
-        # Modello per i dispositivi nuovi e «applica a tutti»: ogni dispositivo seguito le riceve.
         _imposta_app(r, app)
+    if app or notte:
+        # Modello per i dispositivi nuovi e «applica a tutti»: ogni dispositivo seguito le riceve.
         for d in FamilyDevice.objects.select_for_update().filter(
             child=child, released_at__isnull=True
         ):
             _imposta_app(d, app)
-            d.save(update_fields=CAMPI_APP)
+            if notte:
+                d.bedtime_start, d.bedtime_end = r.bedtime_start, r.bedtime_end
+            d.save(update_fields=[*CAMPI_APP, *CAMPI_NOTTE])
     r.version += 1
     r.save()
     return r
@@ -454,7 +460,7 @@ def remove_number(user, voce):
 
 
 def set_device(user, device, data):
-    """Posizione, limite e regole delle app di un singolo dispositivo; solo i campi presenti."""
+    """Posizione, tempo, notte e regole delle app di un singolo dispositivo; solo i campi presenti."""
     child_for(user, device.child_id)
     if "posizione" in data:
         if not isinstance(data["posizione"], bool):
@@ -466,6 +472,14 @@ def set_device(user, device, data):
             raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
         device.daily_limit_minutes = v
     campi = ["location_enabled", "daily_limit_minutes"]
+    if "notte_dalle" in data or "notte_fino" in data:
+        if "notte_dalle" in data:
+            device.bedtime_start = _ora(data["notte_dalle"], "Blocco notturno")
+        if "notte_fino" in data:
+            device.bedtime_end = _ora(data["notte_fino"], "Blocco notturno")
+        if (device.bedtime_start is None) != (device.bedtime_end is None):
+            raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
+        campi += CAMPI_NOTTE
     app = {k: data[k] for k in APP_CHIAVI if k in data}
     if app:
         _imposta_app(device, app)
@@ -538,7 +552,7 @@ def pair(codice, model="", app_version="", kind="", now=None):
     device = FamilyDevice.objects.create(
         child=pc.child,
         # Le regole delle app partono dal modello del figlio, poi si cambiano per dispositivo.
-        **{c: getattr(modello, c) for c in CAMPI_MODELLO},
+        **{c: getattr(modello, c) for c in [*CAMPI_MODELLO, *CAMPI_NOTTE]},
         kind=tipo,
         # Su tablet e computer la posizione parte spenta: la accende il familiare, se vuole.
         location_enabled=tipo == DeviceKind.TELEFONO,
@@ -580,6 +594,10 @@ def extra_apps_today(child, now=None):
     return per_app
 
 
+def _hhmm(t):
+    return t.strftime("%H:%M") if t else None
+
+
 def rules_for_device(device, now=None):
     """Quello che il telefono deve applicare, e che il figlio vede."""
     now = now or timezone.now()
@@ -601,8 +619,9 @@ def rules_for_device(device, now=None):
         "limite_dispositivo": device.daily_limit_minutes,
         # Il limite è unico per tutti i dispositivi personali del figlio.
         "uso_altri": _uso_oggi(child, now, escluso=device),
-        "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
-        "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
+        # Notte di questo dispositivo.
+        "notte_dalle": _hhmm(device.bedtime_start),
+        "notte_fino": _hhmm(device.bedtime_end),
         # Regole delle app di questo dispositivo.
         "app_bloccate": device.blocked_apps,
         "solo_scelte": device.only_chosen,

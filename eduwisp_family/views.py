@@ -207,7 +207,13 @@ def _dispositivo(d, now, chi=None, dettaglio=False):
     } | (
         {
             # Ogni dispositivo ha le sue app e le sue regole: il PC non è il telefono.
-            "regole_app": _regole_app(d),
+            # Regole di questo dispositivo: tempo, notte e app.
+            "regole": {
+                "limite_giornaliero": d.daily_limit_minutes,
+                "notte_dalle": d.bedtime_start.strftime("%H:%M") if d.bedtime_start else None,
+                "notte_fino": d.bedtime_end.strftime("%H:%M") if d.bedtime_end else None,
+                **_regole_app(d),
+            },
             "app_installate": [
                 {"pacchetto": p, "nome": n}
                 for p, n in sorted(d.installed_apps.items(), key=lambda a: (a[1].lower(), a[0]))

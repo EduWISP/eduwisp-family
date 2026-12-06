@@ -77,7 +77,8 @@ class ChildGuardian(models.Model):
 
 
 class Rules(models.Model):
-    """Regole del figlio: il tempo vale su tutti i suoi dispositivi, le app sono per dispositivo."""
+    """Regole del figlio: limite totale e pausa per tutti i dispositivi; notte e app sono il
+    modello dei dispositivi (ognuno ha le sue) e, cambiate qui, valgono per tutti."""
 
     child = models.OneToOneField(Child, on_delete=models.CASCADE, related_name="rules")
     daily_limit_minutes = models.PositiveIntegerField(
@@ -165,6 +166,9 @@ class FamilyDevice(models.Model):
     daily_limit_minutes = models.PositiveIntegerField(
         "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True
     )
+    # Notte di questo dispositivo: parte da quella del figlio e si cambia da sola.
+    bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
+    bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
     location_consent = models.BooleanField(
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
