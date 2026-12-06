@@ -31,6 +31,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS pos_strade USING rtree(id, minlat, maxlat, mi
 CIVICO_M = 40
 STRADA_M = 80
 VICINO_M = 150
+# Oltre: «vicino a Via X» e, ancora più lontano, solo «nei pressi di <comune>».
+LONTANO_M = 400
 COMUNE_M = (500, 2000, 6000)
 
 _locale = threading.local()
@@ -90,7 +92,7 @@ def _vicino(c, tabella, lat, lon, raggio, solo_con_comune=False):
 
 
 def cerca(c, lat, lon):
-    """{"via", "civico", "comune", "metri"} dalla posizione, o None se non c'è niente di vicino."""
+    """{"via", "civico", "comune", "metri", "vicino"} dalla posizione, o None se non c'è niente."""
     trovato = _vicino(c, "pos_civici", lat, lon, CIVICO_M)
     if trovato is None:
         trovato = _vicino(c, "pos_strade", lat, lon, STRADA_M)
@@ -98,22 +100,46 @@ def cerca(c, lat, lon):
         trovato = _vicino(c, "pos_civici", lat, lon, VICINO_M)
         if trovato is not None:
             trovato = (trovato[0], trovato[1], None, trovato[3])  # la via sì, il numero no
+    vicino = False
     if trovato is None:
+        trovato = _vicino(c, "pos_strade", lat, lon, LONTANO_M)
+        vicino = trovato is not None
+    if trovato is None:
+        for raggio in COMUNE_M:
+            solo_comune = _vicino(c, "pos_civici", lat, lon, raggio, solo_con_comune=True)
+            if solo_comune:
+                return {
+                    "via": "",
+                    "civico": "",
+                    "comune": solo_comune[3],
+                    "metri": None,
+                    "vicino": True,
+                }
         return None
     d, via, civico, comune = trovato
     for raggio in COMUNE_M:
         if comune:
             break
-        vicino = _vicino(c, "pos_civici", lat, lon, raggio, solo_con_comune=True)
-        comune = vicino[3] if vicino else None
-    return {"via": via, "civico": civico or "", "comune": comune or "", "metri": round(d)}
+        con_comune = _vicino(c, "pos_civici", lat, lon, raggio, solo_con_comune=True)
+        comune = con_comune[3] if con_comune else None
+    return {
+        "via": via,
+        "civico": civico or "",
+        "comune": comune or "",
+        "metri": round(d),
+        "vicino": vicino,
+    }
 
 
 def testo(trovato):
-    """«Via Roma 12, Matera»."""
+    """«Via Roma 12, Matera»; «vicino a Via Roma, Matera»; «nei pressi di Matera»."""
     if not trovato:
         return None
     via = f"{trovato['via']} {trovato['civico']}".strip()
+    if not via:
+        return f"nei pressi di {trovato['comune']}"
+    if trovato.get("vicino"):
+        via = f"vicino a {via}"
     return ", ".join(p for p in (via, trovato["comune"]) if p)
 
 

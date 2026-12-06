@@ -919,7 +919,9 @@ def test_indirizzo_dalla_posizione(tmp_path, settings):
     assert indirizzi.indirizzo(40.66031, 16.60000) == "Via Roma 14, Città di Esempio"
     # Nessun civico vicino, ma una strada con nome.
     assert indirizzi.indirizzo(40.66290, 16.60010) == "Via Lunga, Città di Esempio"
-    # Lontano da tutto.
+    # Più lontano: «vicino a» la strada, poi solo il comune, poi niente.
+    assert indirizzi.indirizzo(40.66300, 16.60400) == "vicino a Via Lunga, Città di Esempio"
+    assert indirizzi.indirizzo(40.67000, 16.60000) == "nei pressi di Città di Esempio"
     assert indirizzi.indirizzo(41.0, 17.0) is None
     # Senza indice, nessun indirizzo e nessun errore.
     settings.EDUWISP_FAMILY_INDIRIZZI = ""
