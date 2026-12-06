@@ -459,6 +459,10 @@ def remove_number(user, voce):
     _cambiate(child)
 
 
+# Preavviso per lo spegnimento del PC: il figlio ha il tempo di salvare quello che ha aperto.
+SPEGNI_MINUTI = (1, 30)
+
+
 def set_device(user, device, data):
     """Posizione, tempo, notte e regole delle app di un singolo dispositivo; solo i campi presenti."""
     child_for(user, device.child_id)
@@ -472,6 +476,17 @@ def set_device(user, device, data):
             raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
         device.daily_limit_minutes = v
     campi = ["location_enabled", "daily_limit_minutes"]
+    if "spegni" in data:
+        minuti = data["spegni"]
+        if minuti is None:
+            device.shutdown_at = None  # annullato
+        elif device.kind != DeviceKind.COMPUTER:
+            raise ValidationError("Si può spegnere solo un computer.")
+        elif type(minuti) is not int or not SPEGNI_MINUTI[0] <= minuti <= SPEGNI_MINUTI[1]:
+            raise ValidationError("Spegnimento: tra 1 e 30 minuti.")
+        else:
+            device.shutdown_at = timezone.now() + timedelta(minutes=minuti)
+        campi.append("shutdown_at")
     if "notte_dalle" in data or "notte_fino" in data:
         if "notte_dalle" in data:
             device.bedtime_start = _ora(data["notte_dalle"], "Blocco notturno")
@@ -647,6 +662,8 @@ def rules_for_device(device, now=None):
         "rimozione_consentita": adulto or device.released_at is not None,
         # Versione che il genitore ha autorizzato a installare (ADR-0034); vuoto = niente da installare.
         "aggiornamento_autorizzato": device.update_authorized,
+        # Solo computer: ora in cui spegnersi (avvisando prima chi lo usa); null = niente.
+        "spegni_alle": device.shutdown_at.isoformat() if device.shutdown_at else None,
     }
 
 
@@ -817,6 +834,9 @@ def report(device, data, now=None):
     device.last_seen_at = now
     device.silent_alerted_at = None
     device.app_version = str(data.get("versione", device.app_version))[:32]
+    # Il PC si è spento ed è stato riacceso: lo spegnimento chiesto è fatto.
+    if device.shutdown_at and now >= device.shutdown_at + timedelta(minutes=1):
+        device.shutdown_at = None
     _aggiornamento(device, data, oggi)
     device.save(
         update_fields=[
@@ -827,6 +847,7 @@ def report(device, data, now=None):
             "app_version",
             "update_available",
             "update_authorized",
+            "shutdown_at",
         ]
     )
 

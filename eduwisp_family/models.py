@@ -176,6 +176,8 @@ class FamilyDevice(models.Model):
     # Aggiornamenti automatici firmati (ADR-0034): versione verificata dal dispositivo e versione autorizzata dal genitore.
     update_available = models.CharField("aggiornamento disponibile", max_length=32, blank=True)
     update_authorized = models.CharField("aggiornamento autorizzato", max_length=32, blank=True)
+    # Solo computer: il genitore lo fa spegnere, con qualche minuto per salvare il lavoro.
+    shutdown_at = models.DateTimeField("spegnimento alle", null=True, blank=True)
     removal_requested_at = models.DateTimeField("rimozione chiesta il", null=True, blank=True)
     released_at = models.DateTimeField("rimozione confermata il", null=True, blank=True)
     silent_alerted_at = models.DateTimeField(null=True, blank=True, editable=False)

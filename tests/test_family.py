@@ -649,6 +649,39 @@ def test_tempo_e_notte_per_dispositivo(famiglia):
     assert regole["limite_giornaliero"] == 120 and regole["limite_dispositivo"] == 60
 
 
+def test_spegnimento_del_pc(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    codice = api.post(f"{P}figli/{figlio}/codice").json()["codice"]
+    r = APIClient().post(
+        P + "telefono/collega",
+        {"codice": codice, "modello": "PC", "tipo": "computer"},
+        format="json",
+    )
+    pc = APIClient()
+    pc.credentials(HTTP_AUTHORIZATION="Bearer " + r.json()["token"])
+    d = FamilyDevice.objects.get(pk=r.json()["telefono"])
+    tel, d_tel = telefono(api, figlio)
+    url = f"{P}telefoni/{d.pk}"
+    assert pc.get(P + "telefono/regole").json()["spegni_alle"] is None
+    for errato in (0, 31, "5", 2.5):
+        assert api.put(url, {"spegni": errato}, format="json").status_code == 400
+    # Un telefono non si spegne da qui.
+    assert api.put(f"{P}telefoni/{d_tel.pk}", {"spegni": 5}, format="json").status_code == 400
+    r = api.put(url, {"spegni": 5}, format="json")
+    assert r.status_code == 200 and r.json()["spegni_alle"]
+    alle = pc.get(P + "telefono/regole").json()["spegni_alle"]
+    assert 4 * 60 < (timezone.datetime.fromisoformat(alle) - timezone.now()).total_seconds() <= 300
+    # Annullabile.
+    api.put(url, {"spegni": None}, format="json")
+    assert pc.get(P + "telefono/regole").json()["spegni_alle"] is None
+    # Fatto: quando il PC si riaccende e si fa sentire, la richiesta sparisce.
+    api.put(url, {"spegni": 1}, format="json")
+    d.refresh_from_db()
+    services.report(d, {}, now=d.shutdown_at + timedelta(minutes=5))
+    d.refresh_from_db()
+    assert d.shutdown_at is None
+
+
 def test_migrazione_regole_app_sui_dispositivi(famiglia):
     import importlib
 
