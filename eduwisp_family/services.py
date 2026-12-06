@@ -464,7 +464,7 @@ SPEGNI_MINUTI = (1, 30)
 
 
 def set_device(user, device, data):
-    """Posizione, tempo, notte e regole delle app di un singolo dispositivo; solo i campi presenti."""
+    """Posizione, tempo, notte e regole delle app di un solo dispositivo; solo i campi dati."""
     child_for(user, device.child_id)
     if "posizione" in data:
         if not isinstance(data["posizione"], bool):
