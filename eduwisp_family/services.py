@@ -792,6 +792,11 @@ def decide_new_app(child, package, minutes, device=None):
         if minutes:
             d.app_limits[package] = minutes
         d.save(update_fields=CAMPI_APP)
+        if not device_apps_to_approve(d):
+            # Niente più da decidere su questo dispositivo: i suoi avvisi «nuova app» sono chiusi.
+            Alert.objects.filter(device=d, kind=AlertKind.NUOVA_APP, read_at__isnull=True).update(
+                read_at=timezone.now()
+            )
     _cambiate(child)
     return dispositivi[0]
 

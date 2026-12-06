@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Pallino dei figli (`avvisi_da_leggere`): conta gli avvisi mostrati nella scheda più le app ancora da decidere, non gli avvisi «nuova app» già decisi; decidere l'ultima app di un dispositivo chiude i suoi avvisi. / *Badge counts only what the child page shows.*
 - **Rubrica di famiglia**: i numeri che i figli possono sempre chiamare si scrivono una volta (`GET/POST rubrica`, anche in `GET figli`) e valgono per tutti i figli; l'altro genitore li vede e li gestisce. I numeri messi per un figlio passano nella rubrica del suo primo familiare (migrazione 0018). `figli/<id>/numeri` resta per le app vecchie. / *Family phone book shared by all children; old per-child numbers migrated.*
 - **Indirizzo della posizione** (via, numero civico, comune) nella scheda del figlio, ricavato sul server da un indice OpenStreetMap locale (`EDUWISP_FAMILY_INDIRIZZI`, costruito con `strumenti/costruisci_indirizzi.py`): le coordinate non escono dal server e l'indirizzo non si salva. Dati © OpenStreetMap contributors, ODbL. / *Street address of the location from a local OpenStreetMap index; coordinates never leave the server.*
 - **Spegnimento del PC** dal familiare (`PUT telefoni/<id>` con `spegni`: minuti di preavviso da 1 a 30, `null` per annullare); il PC riceve `spegni_alle` nelle regole e la richiesta sparisce quando si riaccende. Solo per i computer. Migrazione 0017. / *Parent-initiated PC shutdown with 1–30 minutes' warning.*

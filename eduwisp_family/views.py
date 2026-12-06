@@ -26,6 +26,7 @@ from rest_framework.views import APIView
 from . import indirizzi, services
 from .models import (
     Alert,
+    AlertKind,
     Child,
     ExtraTimeRequest,
     FamilyDevice,
@@ -268,7 +269,12 @@ def _figlio(child, now, dettaglio=False, chi=None):
         "telefoni": [
             _dispositivo(d, now, chi, dettaglio) for d in child.devices.order_by("paired_at")
         ],
-        "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True).count(),
+        # Il pallino nell'elenco: gli avvisi che la scheda del figlio mostra, più le app ancora da
+        # decidere. Nuove app e tempo extra hanno le loro sezioni (e le richieste il loro conteggio).
+        "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True)
+        .exclude(kind__in=[AlertKind.NUOVA_APP, AlertKind.TEMPO_EXTRA])
+        .count()
+        + len(services.apps_to_approve(child)),
         "richieste_in_attesa": child.extra_requests.filter(status=RequestStatus.IN_ATTESA).count(),
     }
     if dettaglio:

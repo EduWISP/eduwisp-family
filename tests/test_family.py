@@ -785,10 +785,18 @@ def test_app_nuove_da_approvare(famiglia):
     assert [a["nome"] for a in scheda["app_da_approvare"]] == ["gioco"]
     avvisi = Alert.objects.filter(kind=AlertKind.NUOVA_APP)
     assert [a.detail for a in avvisi] == ["gioco"]  # uno solo, non a ogni invio
+
+    def pallino():
+        figli = api.get(f"{P}figli").json()["figli"]
+        return next(f for f in figli if f["id"] == figlio)["avvisi_da_leggere"]
+
+    assert pallino() == 1  # l'app da decidere, non anche il suo avviso
     url = f"{P}figli/{figlio}/app-nuova"
     assert api.post(url, {"pacchetto": "com.gioco"}, format="json").status_code == 400
     r = api.post(url, {"pacchetto": "com.gioco", "minuti": 30}, format="json").json()
     assert r["limiti_app"] == {"com.gioco": 30}
+    # Decisa: nel pallino non resta niente e l'avviso è chiuso.
+    assert pallino() == 0 and avvisi.get().read_at is not None
     r = api.post(url, {"pacchetto": "com.gioco", "minuti": 0}, format="json").json()
     assert r["app_bloccate"] == ["com.gioco"] and r["limiti_app"] == {}
     r = api.post(url, {"pacchetto": "com.gioco", "minuti": None}, format="json").json()
