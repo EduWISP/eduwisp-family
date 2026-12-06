@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
 """Family Control (ADR-0024): solo dati fittizi."""
 
+import json
 from datetime import date, timedelta
 
 import pytest
@@ -825,11 +826,11 @@ def test_luoghi_salvati(famiglia):
 
 
 def test_blocco_chiamate_e_rubrica(famiglia):
-    from eduwisp_family.models import AllowedNumber
+    from eduwisp_family.models import FamilyNumber
 
     api, figlio = famiglia["api"], famiglia["figlio"]
     tel, device = telefono(api, figlio)
-    url, regole = f"{P}figli/{figlio}/numeri", f"{P}figli/{figlio}/regole"
+    url, regole = f"{P}rubrica", f"{P}figli/{figlio}/regole"
     # Senza nessun numero il blocco non si accende.
     assert api.put(regole, {"blocca_chiamate": True}, format="json").status_code == 400
     for errato in ({"nome": ""}, {"numero": "12"}, {"numero": "abc"}, {"numero": None}):
@@ -838,8 +839,10 @@ def test_blocco_chiamate_e_rubrica(famiglia):
     r = api.post(url, {"nome": " Mamma ", "numero": "+39 333-000 0001"}, format="json")
     assert r.status_code == 201 and r.json()["numero"] == "+393330000001"
     assert api.post(url, {"nome": "X", "numero": "+393330000001"}, format="json").status_code == 400
-    cifrato = AllowedNumber.objects.get().data_encrypted
+    cifrato = FamilyNumber.objects.get().data_encrypted
     assert "Mamma" not in cifrato and "3330000001" not in cifrato
+    assert api.get(url).json()["rubrica"] == [r.json()]
+    assert api.get(f"{P}figli").json()["rubrica"] == [r.json()]
 
     prima = tel.get(P + "telefono/novita").json()["versione"]
     assert api.put(regole, {"blocca_chiamate": True}, format="json").json()["blocca_chiamate"]
@@ -851,18 +854,99 @@ def test_blocco_chiamate_e_rubrica(famiglia):
     # Solo i familiari; l'ultimo numero non si toglie a blocco acceso.
     _, estraneo = familiare("estraneo")
     numero = f"{P}numeri/{r.json()['id']}"
-    assert estraneo.post(url, {"nome": "X", "numero": "333"}, format="json").status_code == 404
+    assert estraneo.get(url).json()["rubrica"] == []
+    assert (
+        estraneo.post(
+            f"{P}figli/{figlio}/numeri", {"nome": "X", "numero": "333"}, format="json"
+        ).status_code
+        == 404
+    )
     assert estraneo.delete(numero).status_code == 404
     assert api.delete(numero).status_code == 400
     api.put(regole, {"blocca_chiamate": False}, format="json")
     assert api.delete(numero).status_code == 204
-    assert not AllowedNumber.objects.exists()
+    assert not FamilyNumber.objects.exists()
+
+
+def test_rubrica_di_famiglia_per_tutti_i_figli(famiglia):
+    """Un numero si scrive una volta e vale per tutti i figli; l'altro genitore lo vede."""
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    secondo = api.post(f"{P}figli", {"nome": "Secondo"}, format="json").json()["id"]
+    tel1, _ = telefono(api, figlio)
+    tel2, _ = telefono(api, secondo)
+    prima = tel2.get(P + "telefono/novita").json()["versione"]
+    nonna = api.post(f"{P}rubrica", {"nome": "Nonna", "numero": "3330000009"}, format="json").json()
+    assert tel2.get(P + "telefono/novita").json()["versione"] > prima
+    for tel in (tel1, tel2):
+        assert tel.get(P + "telefono/regole").json()["numeri_consentiti"] == [
+            {"nome": "Nonna", "numero": "3330000009"}
+        ]
+    # L'altro genitore (invitato su un figlio) vede la rubrica e i suoi numeri valgono anche lì.
+    utente2, api2 = familiare("papa")
+    from eduwisp_family.models import ChildGuardian
+
+    ChildGuardian.objects.create(child_id=secondo, user=utente2)
+    assert api2.get(f"{P}rubrica").json()["rubrica"] == [nonna]
+    assert (
+        api2.post(f"{P}rubrica", {"nome": "X", "numero": "3330000009"}, format="json").status_code
+        == 400
+    )
+    papa = api2.post(f"{P}rubrica", {"nome": "Papà", "numero": "3330000002"}, format="json").json()
+    assert [n["nome"] for n in tel2.get(P + "telefono/regole").json()["numeri_consentiti"]] == [
+        "Nonna",
+        "Papà",
+    ]
+    # Il primo figlio non è seguito da papà: lì solo i numeri dei suoi familiari.
+    assert [n["nome"] for n in tel1.get(P + "telefono/regole").json()["numeri_consentiti"]] == [
+        "Nonna"
+    ]
+    # A blocco acceso sul secondo figlio, togliere un numero va bene finché ne resta uno.
+    api.put(f"{P}figli/{secondo}/regole", {"blocca_chiamate": True}, format="json")
+    assert api.delete(f"{P}numeri/{papa['id']}").status_code == 204
+    assert api2.delete(f"{P}numeri/{nonna['id']}").status_code == 400
+
+
+def test_migrazione_numeri_nella_rubrica_di_famiglia(famiglia):
+    import importlib
+
+    from django.apps import apps as tutte
+    from eduwisp_users import cifratura
+
+    from eduwisp_family.models import FamilyNumber
+
+    figlio = famiglia["figlio"]
+    migrazione = importlib.import_module("eduwisp_family.migrations.0018_rubrica_di_famiglia")
+
+    class Vecchio:
+        def __init__(self, pk, numero):
+            self.pk, self.child_id = pk, figlio
+            self.data_encrypted = cifratura.cifra(
+                json.dumps({"nome": "Mamma", "numero": numero}),
+                f"eduwisp_family.AllowedNumber:{figlio}",
+            )
+
+    class Gestore:
+        def order_by(self, *_):
+            return [Vecchio(1, "3330000001"), Vecchio(2, "3330000001"), Vecchio(3, "3330000003")]
+
+    class FintoAllowed:
+        objects = Gestore()
+
+    class Apps:
+        def get_model(self, app, nome):
+            return FintoAllowed if nome == "AllowedNumber" else tutte.get_model(app, nome)
+
+    migrazione.nella_rubrica_di_famiglia(Apps(), None)
+    assert sorted(n.leggi()["numero"] for n in FamilyNumber.objects.all()) == [
+        "3330000001",
+        "3330000003",
+    ]
 
 
 def test_stato_delle_chiamate_e_maggiorenni(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     tel, device = telefono(api, figlio)
-    api.post(f"{P}figli/{figlio}/numeri", {"nome": "Papà", "numero": "3330000002"}, format="json")
+    api.post(f"{P}rubrica", {"nome": "Papà", "numero": "3330000002"}, format="json")
     api.put(f"{P}figli/{figlio}/regole", {"blocca_chiamate": True}, format="json")
 
     def stato(valore):

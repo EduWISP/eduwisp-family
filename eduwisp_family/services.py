@@ -17,13 +17,13 @@ from .models import (
     USO_GIORNI,
     Alert,
     AlertKind,
-    AllowedNumber,
     CallsState,
     Child,
     ChildGuardian,
     DeviceKind,
     ExtraTimeRequest,
     FamilyDevice,
+    FamilyNumber,
     GuardianInvite,
     LastLocation,
     LocationView,
@@ -258,7 +258,7 @@ def set_rules(child, data):
     if "blocca_chiamate" in data:
         if not isinstance(data["blocca_chiamate"], bool):
             raise ValidationError("Blocca le chiamate: vero o falso.")
-        if data["blocca_chiamate"] and not child.allowed_numbers.exists():
+        if data["blocca_chiamate"] and not numbers_for_child(child):
             raise ValidationError("Prima aggiungi almeno un numero che può sempre chiamare.")
         r.block_calls = data["blocca_chiamate"]
     app = {k: data[k] for k in APP_CHIAVI if k in data}
@@ -428,35 +428,79 @@ def _numero(valore):
     return pulito
 
 
+def family_users(user):
+    """L'utente e gli altri familiari dei suoi figli: chi condivide la rubrica di famiglia."""
+    altri = ChildGuardian.objects.filter(child__in=children_for(user)).values_list(
+        "user_id", flat=True
+    )
+    return {user.pk, *altri}
+
+
+def family_numbers(user):
+    """La rubrica di famiglia vista da un familiare: anche i numeri aggiunti dall'altro genitore."""
+    return FamilyNumber.objects.filter(owner_id__in=family_users(user)).order_by("pk")
+
+
+def numbers_for_child(child):
+    """Chi il figlio può sempre chiamare: la rubrica di tutti i suoi familiari, senza doppioni."""
+    familiari = child.guardians.values_list("user_id", flat=True)
+    visti, numeri = set(), []
+    for voce in FamilyNumber.objects.filter(owner_id__in=familiari).order_by("pk"):
+        dati = voce.leggi()
+        if dati["numero"] not in visti:
+            visti.add(dati["numero"])
+            numeri.append({"id": voce.pk} | dati)
+    return numeri
+
+
+def _figli_del_numero(voce):
+    return Child.objects.filter(guardians__user_id=voce.owner_id).distinct()
+
+
 @transaction.atomic
-def add_number(child, data):
-    """Rubrica dei numeri che il figlio può sempre chiamare."""
+def add_number(user, data):
+    """Aggiunge un numero alla rubrica di famiglia: vale per tutti i figli che l'utente segue."""
     nome = data.get("nome")
     if not isinstance(nome, str) or not nome.strip():
         raise ValidationError("Il nome è obbligatorio.")
     numero = _numero(data.get("numero"))
-    Rules.objects.select_for_update().get(child=child)
-    presenti = [n.leggi()["numero"] for n in child.allowed_numbers.all()]
+    figli = list(children_for(user))
+    for child in figli:  # uno alla volta, come le altre modifiche delle regole
+        Rules.objects.select_for_update().filter(child=child).first()
+    presenti = [n.leggi()["numero"] for n in family_numbers(user)]
     if numero in presenti:
         raise ValidationError("Questo numero c'è già.")
     if len(presenti) >= NUMERI_MASSIMO:
         raise ValidationError(f"Al massimo {NUMERI_MASSIMO} numeri.")
-    voce = AllowedNumber(child=child)
+    voce = FamilyNumber(owner=user)
     voce.scrivi({"nome": nome.strip()[:40], "numero": numero})
     voce.save()
-    _cambiate(child)
+    for child in figli:
+        _cambiate(child)
+    return voce
+
+
+def number_for(user, pk):
+    """Il numero, se è nella rubrica di famiglia dell'utente; altrimenti come se non esistesse."""
+    voce = family_numbers(user).filter(pk=pk).first()
+    if voce is None:
+        raise FamilyNumber.DoesNotExist
     return voce
 
 
 @transaction.atomic
 def remove_number(user, voce):
-    """L'ultimo numero non si toglie a blocco acceso: il figlio resterebbe senza familiari."""
-    child = child_for(user, voce.child_id)
-    r = Rules.objects.select_for_update().get(child=child)
-    if r.block_calls and child.allowed_numbers.count() <= 1:
-        raise ValidationError("È l'ultimo numero: prima togli il blocco delle chiamate.")
+    """Un figlio con il blocco acceso non resta senza nessun numero da chiamare."""
+    figli = list(_figli_del_numero(voce))
+    for child in figli:
+        r = Rules.objects.select_for_update().filter(child=child).first()
+        if r and r.block_calls and not [n for n in numbers_for_child(child) if n["id"] != voce.pk]:
+            raise ValidationError(
+                f"È l'ultimo numero di {child.name}: prima togli il blocco delle chiamate."
+            )
     voce.delete()
-    _cambiate(child)
+    for child in figli:
+        _cambiate(child)
 
 
 # Preavviso per lo spegnimento del PC: il figlio ha il tempo di salvare quello che ha aperto.
@@ -656,7 +700,9 @@ def rules_for_device(device, now=None):
         "pin": None if adulto else r.leggi_pin(),
         # Solo ai minorenni ancora seguiti. Le emergenze le lascia passare sempre l'app.
         "blocca_chiamate": r.block_calls and not adulto and device.released_at is None,
-        "numeri_consentiti": [n.leggi() for n in child.allowed_numbers.all()],
+        "numeri_consentiti": [
+            {"nome": n["nome"], "numero": n["numero"]} for n in numbers_for_child(child)
+        ],
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,

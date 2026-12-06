@@ -339,23 +339,27 @@ class Place(models.Model):
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
 
 
-class AllowedNumber(models.Model):
-    """Numero che il figlio può sempre chiamare (genitori, nonni, fratelli): nome e numero di
-    un'altra persona, quindi **cifrati**. Nessun registro delle chiamate (ADR-0029)."""
+class FamilyNumber(models.Model):
+    """Rubrica della famiglia: numero che i figli possono sempre chiamare (genitori, nonni, zii).
+    Lo aggiunge un familiare una volta sola e vale per tutti i figli che segue; i numeri di un
+    figlio sono quelli di tutti i suoi familiari. Nome e numero di un'altra persona, quindi
+    **cifrati**. Nessun registro delle chiamate (ADR-0029)."""
 
-    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="allowed_numbers")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_numbers"
+    )
     data_encrypted = models.TextField(editable=False)
 
     class Meta:
-        verbose_name = "numero sempre consentito"
-        verbose_name_plural = "numeri sempre consentiti"
+        verbose_name = "numero della rubrica di famiglia"
+        verbose_name_plural = "rubrica di famiglia"
         ordering = ["pk"]
 
     def __str__(self):
-        return f"Numero per {self.child}"
+        return f"Numero della famiglia di {self.owner}"
 
     def _contesto(self):
-        return f"eduwisp_family.AllowedNumber:{self.child_id}"
+        return f"eduwisp_family.FamilyNumber:{self.owner_id}"
 
     def scrivi(self, dati):
         self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())

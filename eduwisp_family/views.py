@@ -26,10 +26,10 @@ from rest_framework.views import APIView
 from . import indirizzi, services
 from .models import (
     Alert,
-    AllowedNumber,
     Child,
     ExtraTimeRequest,
     FamilyDevice,
+    FamilyNumber,
     LastLocation,
     Place,
     RequestStatus,
@@ -283,7 +283,8 @@ def _figlio(child, now, dettaglio=False, chi=None):
             "uso": _uso(child, 7, oggi),
             "app_installate": services.installed_apps(child),
             "luoghi": [{"id": p.pk} | p.leggi() for p in child.places.all()],
-            "numeri_consentiti": [{"id": n.pk} | n.leggi() for n in child.allowed_numbers.all()],
+            # Compatibilità con le app che mostrano la rubrica dentro il figlio.
+            "numeri_consentiti": services.numbers_for_child(child),
             "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
@@ -333,7 +334,12 @@ class Figli(ParentView):
     def get(self, request):
         now = timezone.now()
         figli = services.children_for(request.user)
-        return Response({"figli": [_figlio(c, now, chi=request.user) for c in figli]})
+        return Response(
+            {
+                "figli": [_figlio(c, now, chi=request.user) for c in figli],
+                "rubrica": _rubrica(request.user),
+            }
+        )
 
     def post(self, request):
         child = services.create_child(
@@ -378,18 +384,37 @@ class Luogo(ParentView):
         return Response(status=204)
 
 
+def _rubrica(user):
+    return [{"id": n.pk} | n.leggi() for n in services.family_numbers(user)]
+
+
+class Rubrica(ParentView):
+    """Rubrica di famiglia: i numeri si scrivono una volta e valgono per tutti i figli."""
+
+    def get(self, request):
+        return Response({"rubrica": _rubrica(request.user)})
+
+    def post(self, request):
+        voce = services.add_number(request.user, request.data)
+        return Response({"id": voce.pk} | voce.leggi(), status=201)
+
+
 class Numeri(ParentView):
+    """Vecchio percorso dentro il figlio: aggiunge alla rubrica di famiglia."""
+
     def post(self, request, pk):
-        voce = services.add_number(self.child(pk), request.data)
+        self.child(pk)
+        voce = services.add_number(request.user, request.data)
         return Response({"id": voce.pk} | voce.leggi(), status=201)
 
 
 class Numero(ParentView):
     def delete(self, request, pk):
-        figli = services.children_for(request.user)
-        services.remove_number(
-            request.user, get_object_or_404(AllowedNumber, pk=pk, child__in=figli)
-        )
+        try:
+            voce = services.number_for(request.user, pk)
+        except FamilyNumber.DoesNotExist:
+            raise Http404 from None
+        services.remove_number(request.user, voce)
         return Response(status=204)
 
 
