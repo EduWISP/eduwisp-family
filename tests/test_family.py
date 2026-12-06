@@ -137,6 +137,22 @@ def test_isolamento_tra_famiglie(famiglia):
     assert APIClient().get(P + "telefono/regole").status_code in (401, 403)
 
 
+def test_avviso_account_amministratore_sul_pc(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    pc, d = telefono(api, figlio)
+    stato = P + "telefono/stato"
+    pc.post(stato, {"protezioni": {"service": True, "agent": True}}, format="json")
+    assert not Alert.objects.filter(device=d, kind=AlertKind.PROTEZIONE).exists()
+    pc.post(stato, {"protezioni": {"service": True, "standard_account": False}}, format="json")
+    avviso = Alert.objects.get(device=d, kind=AlertKind.PROTEZIONE)
+    assert avviso.detail == "standard_account"
+    # Un solo avviso finché resta amministratore.
+    pc.post(stato, {"protezioni": {"service": True, "standard_account": False}}, format="json")
+    assert Alert.objects.filter(device=d, kind=AlertKind.PROTEZIONE).count() == 1
+    d.refresh_from_db()
+    assert d.protections["standard_account"] is False
+
+
 def test_avvisi_protezioni_e_silenzio(famiglia):
     tel, device = telefono(famiglia["api"], famiglia["figlio"])
     tel.post(

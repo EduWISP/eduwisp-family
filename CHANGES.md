@@ -2,6 +2,7 @@
 
 ## Non rilasciato / Unreleased
 
+- Protezione `standard_account` (PC Windows): avviso al familiare se chi usa il computer ha un account amministratore. / *`standard_account` protection: alert when the Windows PC is used from an administrator account.*
 - **Regole delle app per dispositivo**: app bloccate, scelte, a tempo, sempre consentite e app nuove da approvare valgono per il singolo telefono, tablet o PC (`PUT telefoni/<id>`, `app-nuova` con `dispositivo`); nella scheda del figlio ogni dispositivo porta le sue app e le sue regole. Le regole del figlio fanno da modello per i dispositivi nuovi e da «applica a tutti». La migrazione 0015 copia le regole attuali su ogni dispositivo. Il tempo (limite unico, notte, pausa) resta del figlio. / *Per-device app rules; the child's rules are the template for new devices and an "apply to all"; migration 0015 copies existing rules to each device.*
 - Blocco delle chiamate in uscita con una rubrica cifrata di chi il figlio può sempre chiamare (ADR-0029); nessun registro delle chiamate. / *Outgoing call blocking with an encrypted always-allowed list; no call log.*
 - Elenco delle app installate e approvate **cifrato** nel database. / *Installed and approved app lists encrypted at rest.*

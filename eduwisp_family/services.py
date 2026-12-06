@@ -54,6 +54,8 @@ PROTEZIONI = (
     "notification",
     "service",
     "agent",
+    # Windows: chi usa il PC non è amministratore (un amministratore può aggirare il controllo).
+    "standard_account",
 )
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
