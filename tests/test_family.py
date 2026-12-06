@@ -422,10 +422,17 @@ def test_posizione_per_dispositivo(famiglia):
 def test_computer_windows(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     codice = api.post(f"{P}figli/{figlio}/codice").json()["codice"]
-    r = APIClient().post(P + "telefono/collega", {"codice": codice, "tipo": "computer", "modello": "PC"}, format="json")
+    r = APIClient().post(
+        P + "telefono/collega",
+        {"codice": codice, "tipo": "computer", "modello": "PC"},
+        format="json",
+    )
     pc = APIClient()
     pc.credentials(HTTP_AUTHORIZATION="Bearer " + r.json()["token"])
-    stato = {"protezioni": {"service": True, "agent": True}, "uso": [{"pacchetto": "win:chrome.exe", "nome": "Chrome", "secondi": 60}]}
+    stato = {
+        "protezioni": {"service": True, "agent": True},
+        "uso": [{"pacchetto": "win:chrome.exe", "nome": "Chrome", "secondi": 60}],
+    }
     # La posizione parte spenta, come sul tablet.
     assert pc.post(P + "telefono/stato", stato, format="json").json()["posizione"] is False
     scheda = api.get(f"{P}figli/{figlio}").json()
@@ -441,29 +448,56 @@ def test_aggiornamento_automatico(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     tel, d = telefono(api, figlio)
     # Il dispositivo segnala un aggiornamento gia scaricato e verificato.
-    tel.post(P + "telefono/stato", {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.2.0"}}, format="json")
-    scheda = next(x for x in api.get(f"{P}figli/{figlio}").json()["telefoni"] if x["id"] == str(d.pk))
-    assert scheda["aggiornamento_disponibile"] == "0.2.0" and scheda["aggiornamento_autorizzato"] == ""
+    tel.post(
+        P + "telefono/stato",
+        {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.2.0"}},
+        format="json",
+    )
+    scheda = next(
+        x for x in api.get(f"{P}figli/{figlio}").json()["telefoni"] if x["id"] == str(d.pk)
+    )
+    assert (
+        scheda["aggiornamento_disponibile"] == "0.2.0" and scheda["aggiornamento_autorizzato"] == ""
+    )
     assert Alert.objects.filter(device=d, kind=AlertKind.AGGIORNAMENTO, detail="0.2.0").count() == 1
     # Finche il genitore non autorizza, il dispositivo non riceve il via libera.
     assert tel.get(P + "telefono/regole").json().get("aggiornamento_autorizzato", "") == ""
     # Il genitore autorizza.
     api.put(f"{P}telefoni/{d.pk}", {"autorizza_aggiornamento": True}, format="json")
-    assert tel.post(P + "telefono/stato", {"versione": "0.1.0"}, format="json").json()["aggiornamento_autorizzato"] == "0.2.0"
+    assert (
+        tel.post(P + "telefono/stato", {"versione": "0.1.0"}, format="json").json()[
+            "aggiornamento_autorizzato"
+        ]
+        == "0.2.0"
+    )
     # Una versione non piu recente di quella installata viene ignorata.
-    d.refresh_from_db(); d.app_version = "0.2.0"; d.update_available = ""; d.save()
-    tel.post(P + "telefono/stato", {"versione": "0.2.0", "aggiornamento": {"disponibile": "0.1.5"}}, format="json")
+    d.refresh_from_db()
+    d.app_version = "0.2.0"
+    d.update_available = ""
+    d.save()
+    tel.post(
+        P + "telefono/stato",
+        {"versione": "0.2.0", "aggiornamento": {"disponibile": "0.1.5"}},
+        format="json",
+    )
     d.refresh_from_db()
     assert d.update_available == ""
 
 
 def test_aggiornamento_sicurezza_automatico(famiglia):
     from eduwisp_family.models import Child
+
     api, figlio = famiglia["api"], famiglia["figlio"]
     tel, d = telefono(api, figlio)
-    c = Child.objects.get(pk=figlio); c.rules.auto_security_updates = True; c.rules.save()
+    c = Child.objects.get(pk=figlio)
+    c.rules.auto_security_updates = True
+    c.rules.save()
     # Un aggiornamento di sicurezza firmato si autorizza da solo, senza aspettare il genitore.
-    out = tel.post(P + "telefono/stato", {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.1.1", "sicurezza": True}}, format="json")
+    out = tel.post(
+        P + "telefono/stato",
+        {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.1.1", "sicurezza": True}},
+        format="json",
+    )
     assert out.json()["aggiornamento_autorizzato"] == "0.1.1"
     assert not Alert.objects.filter(device=d, kind=AlertKind.AGGIORNAMENTO).exists()
 
@@ -487,9 +521,116 @@ def test_app_installate(famiglia):
     d1.refresh_from_db()
     assert d1.installed_apps == {"com.b": "com.b"}
     assert "com.b" not in d1.installed_encrypted
-    assert "com.b" not in d1.child.rules.approved_encrypted
+    assert d1.approved_encrypted and "com.b" not in d1.approved_encrypted
     for errata in ("x", ["x"], [{"nome": "x"}], {"a": 1}):
         assert uno.post(stato, {"app": errata}, format="json").status_code == 400
+
+
+def test_regole_app_per_dispositivo(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, d_tel = telefono(api, figlio)
+    pc, d_pc = telefono(api, figlio)
+    stato = P + "telefono/stato"
+    tel.post(stato, {"app": [{"pacchetto": "com.video", "nome": "Video"}]}, format="json")
+    pc.post(stato, {"app": [{"pacchetto": "gioco.exe", "nome": "Gioco"}]}, format="json")
+    # Regole cambiate su un solo dispositivo: l'altro non cambia.
+    url = f"{P}telefoni/{d_pc.pk}"
+    r = api.put(url, {"app_bloccate": ["gioco.exe"], "limiti_app": {"x.exe": 20}}, format="json")
+    assert r.status_code == 200
+    assert r.json()["regole_app"]["app_bloccate"] == ["gioco.exe"]
+    assert [a["nome"] for a in r.json()["app_installate"]] == ["Gioco"]
+    assert pc.get(P + "telefono/regole").json()["app_bloccate"] == ["gioco.exe"]
+    assert tel.get(P + "telefono/regole").json()["app_bloccate"] == []
+    assert tel.get(P + "telefono/regole").json()["limiti_app"] == {}
+    assert api.put(url, {"solo_scelte": "si"}, format="json").status_code == 400
+    scheda = api.get(f"{P}figli/{figlio}").json()
+    per_id = {t["id"]: t for t in scheda["telefoni"]}
+    assert [a["pacchetto"] for a in per_id[str(d_tel.pk)]["app_installate"]] == ["com.video"]
+    assert per_id[str(d_pc.pk)]["regole_app"]["limiti_app"] == {"x.exe": 20}
+    # App nuova decisa solo per il PC.
+    pc.post(
+        stato,
+        {
+            "app": [
+                {"pacchetto": "gioco.exe", "nome": "Gioco"},
+                {"pacchetto": "chat.exe", "nome": "Chat"},
+            ]
+        },
+        format="json",
+    )
+    tel.post(
+        stato,
+        {
+            "app": [
+                {"pacchetto": "com.video", "nome": "Video"},
+                {"pacchetto": "chat.exe", "nome": "Chat"},
+            ]
+        },
+        format="json",
+    )
+    da = api.get(f"{P}figli/{figlio}").json()["app_da_approvare"]
+    assert sorted(a["dispositivo"] for a in da) == sorted([str(d_pc.pk), str(d_tel.pk)])
+    nuova = f"{P}figli/{figlio}/app-nuova"
+    r = api.post(
+        nuova, {"pacchetto": "chat.exe", "minuti": 0, "dispositivo": str(d_pc.pk)}, format="json"
+    )
+    assert r.json()["app_bloccate"] == ["chat.exe", "gioco.exe"]
+    assert "chat.exe" not in tel.get(P + "telefono/regole").json()["app_bloccate"]
+    da = api.get(f"{P}figli/{figlio}").json()["app_da_approvare"]
+    assert [a["dispositivo"] for a in da] == [str(d_tel.pk)]
+    # Il dispositivo di un altro figlio non si usa.
+    _, api_altro = familiare("altro")
+    altro = api_altro.post(P + "figli", {"nome": "Altro"}, format="json").json()["id"]
+    _, d_altro = telefono(api_altro, altro)
+    assert (
+        api.post(
+            nuova, {"pacchetto": "x", "minuti": 0, "dispositivo": str(d_altro.pk)}, format="json"
+        ).status_code
+        == 404
+    )
+    assert (
+        api.put(f"{P}telefoni/{d_altro.pk}", {"app_bloccate": []}, format="json").status_code == 404
+    )
+    # Regole del figlio = «applica a tutti» e modello per i dispositivi nuovi.
+    api.put(f"{P}figli/{figlio}/regole", {"sempre_consentite": ["com.mappe"]}, format="json")
+    assert tel.get(P + "telefono/regole").json()["sempre_consentite"] == ["com.mappe"]
+    assert pc.get(P + "telefono/regole").json()["sempre_consentite"] == ["com.mappe"]
+    nuovo, _ = telefono(api, figlio)
+    regole = nuovo.get(P + "telefono/regole").json()
+    assert regole["sempre_consentite"] == ["com.mappe"] and regole["app_bloccate"] == []
+
+
+def test_migrazione_regole_app_sui_dispositivi(famiglia):
+    import importlib
+
+    from django.apps import apps as registro
+
+    from eduwisp_family.models import Rules, leggi_json, scrivi_json
+
+    migrazione = importlib.import_module(
+        "eduwisp_family.migrations.0015_regole_app_per_dispositivo"
+    )
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    _, d = telefono(api, figlio)
+    Rules.objects.filter(child_id=figlio).update(blocked_apps=["com.gioco"], approve_new=False)
+
+    class RulesVecchie:  # come prima della 0015, con l'elenco approvato nelle regole
+        objects = type("M", (), {"all": staticmethod(lambda: [r])})
+
+    r = Rules.objects.get(child_id=figlio)
+    r.approved_encrypted = scrivi_json(["com.libro"], f"eduwisp_family.Rules.app:{figlio}")
+
+    class Registro:
+        def get_model(self, app, nome):
+            return RulesVecchie if nome == "Rules" else registro.get_model(app, nome)
+
+    migrazione.copia_sui_dispositivi(Registro(), None)
+    d.refresh_from_db()
+    assert d.blocked_apps == ["com.gioco"] and d.approve_new is False
+    assert d.approved_apps == ["com.libro"]
+    assert leggi_json(
+        d.approved_encrypted, f"eduwisp_family.FamilyDevice.approvate:{d.pk}", []
+    ) == ["com.libro"]
 
 
 def test_pin_dal_familiare(famiglia):

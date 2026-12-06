@@ -46,7 +46,15 @@ DAL_VIVO = timedelta(minutes=5)
 """Durata della posizione in tempo reale: poi si torna da soli al ritmo normale."""
 # Android: amministratore, accessibilità, posizione, accesso all'uso, notifiche.
 # Windows: servizio di sistema protetto e agente nella sessione del figlio.
-PROTEZIONI = ("admin", "accessibility", "location", "usage_access", "notification", "service", "agent")
+PROTEZIONI = (
+    "admin",
+    "accessibility",
+    "location",
+    "usage_access",
+    "notification",
+    "service",
+    "agent",
+)
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
 
@@ -178,6 +186,55 @@ def _ora(value, campo):
         raise ValidationError(f"{campo}: ora non valida (HH:MM).") from None
 
 
+# Regole delle app: per dispositivo (FamilyDevice), con un modello nelle regole del figlio.
+APP_CHIAVI = (
+    "app_bloccate",
+    "solo_scelte",
+    "approva_nuove",
+    "app_scelte",
+    "sempre_consentite",
+    "limiti_app",
+)
+CAMPI_MODELLO = [
+    "blocked_apps",
+    "only_chosen",
+    "chosen_apps",
+    "approve_new",
+    "app_limits",
+    "always_allowed",
+]
+CAMPI_APP = [*CAMPI_MODELLO, "approved_encrypted"]
+
+
+def _imposta_app(obj, data):
+    """Regole delle app su un dispositivo o sul modello del figlio; solo i campi presenti."""
+    if "app_bloccate" in data:
+        obj.blocked_apps = _app_list(data["app_bloccate"], "App bloccate")
+    if "solo_scelte" in data:
+        if not isinstance(data["solo_scelte"], bool):
+            raise ValidationError("Solo le app scelte: vero o falso.")
+        obj.only_chosen = data["solo_scelte"]
+    if "approva_nuove" in data:
+        if not isinstance(data["approva_nuove"], bool):
+            raise ValidationError("Approva le app nuove: vero o falso.")
+        if isinstance(obj, FamilyDevice) and data["approva_nuove"] and not obj.approve_new:
+            # Riaccendendola, le app arrivate nel frattempo non si bloccano tutte insieme.
+            obj.approved_apps = sorted(set(obj.approved_apps) | set(obj.installed_apps))[:2000]
+        obj.approve_new = data["approva_nuove"]
+    if "app_scelte" in data:
+        obj.chosen_apps = _app_list(data["app_scelte"], "App scelte")
+    if "sempre_consentite" in data:
+        obj.always_allowed = _app_list(data["sempre_consentite"], "App sempre consentite")
+    if "limiti_app" in data:
+        limiti = data["limiti_app"]
+        if not isinstance(limiti, dict) or not all(
+            isinstance(k, str) and isinstance(v, int) and 0 <= v <= 24 * 60
+            for k, v in limiti.items()
+        ):
+            raise ValidationError("Limiti per app: identificativo → minuti tra 0 e 1440.")
+        obj.app_limits = dict(sorted(limiti.items())[:200])
+
+
 @transaction.atomic
 def set_rules(child, data):
     """Aggiorna solo i campi presenti in [data]."""
@@ -193,38 +250,21 @@ def set_rules(child, data):
         r.bedtime_end = _ora(data["notte_fino"], "Blocco notturno")
     if (r.bedtime_start is None) != (r.bedtime_end is None):
         raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
-    if "app_bloccate" in data:
-        r.blocked_apps = _app_list(data["app_bloccate"], "App bloccate")
-    if "solo_scelte" in data:
-        if not isinstance(data["solo_scelte"], bool):
-            raise ValidationError("Solo le app scelte: vero o falso.")
-        r.only_chosen = data["solo_scelte"]
-    if "approva_nuove" in data:
-        if not isinstance(data["approva_nuove"], bool):
-            raise ValidationError("Approva le app nuove: vero o falso.")
-        if data["approva_nuove"] and not r.approve_new:
-            # Riaccendendola, le app arrivate nel frattempo non si bloccano tutte insieme.
-            presenti = {p for d in child.devices.all() for p in d.installed_apps}
-            r.approved_apps = sorted(set(r.approved_apps) | presenti)
-        r.approve_new = data["approva_nuove"]
     if "blocca_chiamate" in data:
         if not isinstance(data["blocca_chiamate"], bool):
             raise ValidationError("Blocca le chiamate: vero o falso.")
         if data["blocca_chiamate"] and not child.allowed_numbers.exists():
             raise ValidationError("Prima aggiungi almeno un numero che può sempre chiamare.")
         r.block_calls = data["blocca_chiamate"]
-    if "app_scelte" in data:
-        r.chosen_apps = _app_list(data["app_scelte"], "App scelte")
-    if "sempre_consentite" in data:
-        r.always_allowed = _app_list(data["sempre_consentite"], "App sempre consentite")
-    if "limiti_app" in data:
-        limiti = data["limiti_app"]
-        if not isinstance(limiti, dict) or not all(
-            isinstance(k, str) and isinstance(v, int) and 0 <= v <= 24 * 60
-            for k, v in limiti.items()
+    app = {k: data[k] for k in APP_CHIAVI if k in data}
+    if app:
+        # Modello per i dispositivi nuovi e «applica a tutti»: ogni dispositivo seguito le riceve.
+        _imposta_app(r, app)
+        for d in FamilyDevice.objects.select_for_update().filter(
+            child=child, released_at__isnull=True
         ):
-            raise ValidationError("Limiti per app: identificativo → minuti tra 0 e 1440.")
-        r.app_limits = dict(sorted(limiti.items())[:200])
+            _imposta_app(d, app)
+            d.save(update_fields=CAMPI_APP)
     r.version += 1
     r.save()
     return r
@@ -412,7 +452,7 @@ def remove_number(user, voce):
 
 
 def set_device(user, device, data):
-    """Posizione e limite di un singolo dispositivo; solo i campi presenti in [data]."""
+    """Posizione, limite e regole delle app di un singolo dispositivo; solo i campi presenti."""
     child_for(user, device.child_id)
     if "posizione" in data:
         if not isinstance(data["posizione"], bool):
@@ -424,6 +464,10 @@ def set_device(user, device, data):
             raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
         device.daily_limit_minutes = v
     campi = ["location_enabled", "daily_limit_minutes"]
+    app = {k: data[k] for k in APP_CHIAVI if k in data}
+    if app:
+        _imposta_app(device, app)
+        campi += CAMPI_APP
     if data.get("autorizza_aggiornamento") and device.update_available:
         device.update_authorized = device.update_available
         campi.append("update_authorized")
@@ -488,8 +532,11 @@ def pair(codice, model="", app_version="", kind="", now=None):
     pc.save(update_fields=["used_at"])
     segreto = new_secret()
     tipo = kind if kind in (DeviceKind.TABLET, DeviceKind.COMPUTER) else DeviceKind.TELEFONO
+    modello = pc.child.rules
     device = FamilyDevice.objects.create(
         child=pc.child,
+        # Le regole delle app partono dal modello del figlio, poi si cambiano per dispositivo.
+        **{c: getattr(modello, c) for c in CAMPI_MODELLO},
         kind=tipo,
         # Su tablet e computer la posizione parte spenta: la accende il familiare, se vuole.
         location_enabled=tipo == DeviceKind.TELEFONO,
@@ -554,13 +601,16 @@ def rules_for_device(device, now=None):
         "uso_altri": _uso_oggi(child, now, escluso=device),
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
-        "app_bloccate": r.blocked_apps,
-        "solo_scelte": r.only_chosen,
-        "app_scelte": r.chosen_apps,
+        # Regole delle app di questo dispositivo.
+        "app_bloccate": device.blocked_apps,
+        "solo_scelte": device.only_chosen,
+        "app_scelte": device.chosen_apps,
         # null: nessuna approvazione richiesta, o elenco di partenza non ancora ricevuto.
-        "app_approvate": r.approved_apps if r.approve_new and device.apps_baseline else None,
-        "limiti_app": r.app_limits,
-        "sempre_consentite": r.always_allowed,
+        "app_approvate": device.approved_apps
+        if device.approve_new and device.apps_baseline
+        else None,
+        "limiti_app": device.app_limits,
+        "sempre_consentite": device.always_allowed,
         "pausa_fino": r.pause_until.isoformat() if r.pause_until and r.pause_until > now else None,
         "posizione": device.location_allowed(timezone.localdate(now)),
         "maggiorenne": adulto,
@@ -594,50 +644,72 @@ def _app_installate(value):
 
 def _aggiorna_app(device, app):
     """Elenco nuovo del dispositivo: il primo fa da base, dopo le app mai viste si segnalano."""
-    r = Rules.objects.select_for_update().get(child=device.child)
-    viste = set(r.approved_apps)
+    viste = set(device.approved_apps)
     if not device.apps_baseline:
-        r.approved_apps = sorted(viste | set(app))[:2000]
-        r.version += 1
-        r.save(update_fields=["approved_encrypted", "version", "updated_at"])
-    elif r.approve_new:
+        device.approved_apps = sorted(viste | set(app))[:2000]
+        _cambiate(device.child)
+    elif device.approve_new:
         for pacchetto, nome in app.items():
             if pacchetto not in viste and pacchetto not in device.installed_apps:
                 _alert(device, AlertKind.NUOVA_APP, nome)
     device.installed_apps = app
     device.apps_baseline = True
-    device.save(update_fields=["installed_encrypted", "apps_baseline"])
+    device.save(update_fields=["installed_encrypted", "apps_baseline", "approved_encrypted"])
+
+
+def device_apps_to_approve(device):
+    """App installate su questo dispositivo dopo il collegamento e non ancora decise."""
+    if not device.approve_new or not device.apps_baseline:
+        return []
+    viste = set(device.approved_apps)
+    return [
+        {"pacchetto": p, "nome": n, "dispositivo": str(device.pk), "modello": device.model}
+        for p, n in sorted(device.installed_apps.items(), key=lambda a: (a[1].lower(), a[0]))
+        if p not in viste
+    ]
 
 
 def apps_to_approve(child):
-    """App installate dopo il collegamento e non ancora decise dal familiare."""
-    if not child.rules.approve_new:
-        return []
-    viste = set(child.rules.approved_apps)
-    return [a for a in installed_apps(child) if a["pacchetto"] not in viste]
+    """Le app da decidere di tutti i dispositivi seguiti: ciascuna con il suo dispositivo."""
+    return [
+        a
+        for d in child.devices.filter(released_at__isnull=True).order_by("paired_at")
+        for a in device_apps_to_approve(d)
+    ]
 
 
 @transaction.atomic
-def decide_new_app(child, package, minutes):
-    """Nuova app: libera (``None``), bloccata (0) o con un tempo al giorno."""
+def decide_new_app(child, package, minutes, device=None):
+    """Nuova app: libera (``None``), bloccata (0) o con un tempo al giorno.
+
+    Vale per [device], oppure, senza, per ogni dispositivo seguito su cui l'app è installata.
+    Restituisce il (primo) dispositivo cambiato.
+    """
     if not isinstance(package, str) or not 0 < len(package) <= 255:
         raise ValidationError("App non valida.")
     if minutes is not None and (type(minutes) is not int or not 0 <= minutes <= 24 * 60):
         raise ValidationError("Minuti tra 0 e 1440, oppure nessuno.")
-    r = Rules.objects.select_for_update().get(child=child)
-    r.approved_apps = sorted(set(r.approved_apps) | {package})
-    r.blocked_apps = sorted(
-        set(r.blocked_apps) - {package} | ({package} if minutes == 0 else set())
-    )
-    r.chosen_apps = sorted(
-        set(r.chosen_apps) - {package} | ({package} if minutes is None else set())
-    )
-    r.app_limits = {k: v for k, v in r.app_limits.items() if k != package}
-    if minutes:
-        r.app_limits[package] = minutes
-    r.version += 1
-    r.save()
-    return r
+    seguiti = FamilyDevice.objects.select_for_update().filter(child=child, released_at__isnull=True)
+    if device is not None:
+        dispositivi = [seguiti.get(pk=device.pk)]
+    else:
+        dispositivi = [d for d in seguiti.order_by("paired_at") if package in d.installed_apps]
+        if not dispositivi:
+            raise ValidationError("App non presente sui dispositivi del figlio.")
+    for d in dispositivi:
+        d.approved_apps = sorted(set(d.approved_apps) | {package})
+        d.blocked_apps = sorted(
+            set(d.blocked_apps) - {package} | ({package} if minutes == 0 else set())
+        )
+        d.chosen_apps = sorted(
+            set(d.chosen_apps) - {package} | ({package} if minutes is None else set())
+        )
+        d.app_limits = {k: v for k, v in d.app_limits.items() if k != package}
+        if minutes:
+            d.app_limits[package] = minutes
+        d.save(update_fields=CAMPI_APP)
+    _cambiate(child)
+    return dispositivi[0]
 
 
 def installed_apps(child):
@@ -658,16 +730,19 @@ def _alert(device, kind, detail=""):
 
 def _versione_valida(v):
     import re
+
     return bool(re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", v or ""))
 
 
 def _piu_recente(nuova, vecchia):
     """Confronto grezzo per versioni tipo 0.1.0-alpha.2: True se nuova > vecchia."""
+
     def chiave(v):
         base, _, pre = (v or "").partition("-")
         nums = [int(x) for x in base.split(".") if x.isdigit()]
         # Nessun suffisso (release piena) viene dopo un -alpha con lo stesso numero.
         return (nums, 1 if not pre else 0, pre)
+
     return chiave(nuova) > chiave(vecchia)
 
 

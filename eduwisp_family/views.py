@@ -165,7 +165,19 @@ class ParentView(_Base):
         return services.child_for(self.request.user, pk)
 
 
-def _dispositivo(d, now, chi=None):
+def _regole_app(d):
+    """Regole delle app di un dispositivo, o il modello del figlio (Rules)."""
+    return {
+        "app_bloccate": d.blocked_apps,
+        "solo_scelte": d.only_chosen,
+        "app_scelte": d.chosen_apps,
+        "approva_nuove": d.approve_new,
+        "limiti_app": d.app_limits,
+        "sempre_consentite": d.always_allowed,
+    }
+
+
+def _dispositivo(d, now, chi=None, dettaglio=False):
     """``chi``: il familiare che guarda; se vede una posizione, l'accesso si registra."""
     posizione = None
     if d.location_allowed(timezone.localdate(now)):
@@ -192,7 +204,19 @@ def _dispositivo(d, now, chi=None):
         "rimozione_consentita": d.released_at is not None,
         "aggiornamento_disponibile": d.update_available,
         "aggiornamento_autorizzato": d.update_authorized,
-    }
+    } | (
+        {
+            # Ogni dispositivo ha le sue app e le sue regole: il PC non è il telefono.
+            "regole_app": _regole_app(d),
+            "app_installate": [
+                {"pacchetto": p, "nome": n}
+                for p, n in sorted(d.installed_apps.items(), key=lambda a: (a[1].lower(), a[0]))
+            ],
+            "app_da_approvare": services.device_apps_to_approve(d),
+        }
+        if dettaglio
+        else {}
+    )
 
 
 def _uso(child, giorni, today):
@@ -216,13 +240,9 @@ def _regole(r):
         "limite_giornaliero": r.daily_limit_minutes,
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
-        "app_bloccate": r.blocked_apps,
-        "solo_scelte": r.only_chosen,
-        "app_scelte": r.chosen_apps,
         "blocca_chiamate": r.block_calls,
-        "approva_nuove": r.approve_new,
-        "limiti_app": r.app_limits,
-        "sempre_consentite": r.always_allowed,
+        # Modello per i dispositivi nuovi; quelle in uso sono in ogni dispositivo («regole_app»).
+        **_regole_app(r),
         "pausa_fino": r.pause_until.isoformat()
         if r.pause_until and r.pause_until > timezone.now()
         else None,
@@ -236,7 +256,9 @@ def _figlio(child, now, dettaglio=False, chi=None):
         "nome": child.name,
         "data_nascita": child.birth_date.isoformat() if child.birth_date else None,
         "maggiorenne": child.is_adult(oggi),
-        "telefoni": [_dispositivo(d, now, chi) for d in child.devices.order_by("paired_at")],
+        "telefoni": [
+            _dispositivo(d, now, chi, dettaglio) for d in child.devices.order_by("paired_at")
+        ],
         "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True).count(),
         "richieste_in_attesa": child.extra_requests.filter(status=RequestStatus.IN_ATTESA).count(),
     }
@@ -366,10 +388,16 @@ class NuovaApp(ParentView):
     def post(self, request, pk):
         if "minuti" not in request.data:
             raise ValidationError("Minuti: 0 per bloccare, null per lasciarla libera.")
-        r = services.decide_new_app(
-            self.child(pk), request.data.get("pacchetto"), request.data["minuti"]
+        child = self.child(pk)
+        device = None
+        if request.data.get("dispositivo"):
+            device = get_object_or_404(
+                FamilyDevice, pk=request.data["dispositivo"], child=child, released_at__isnull=True
+            )
+        d = services.decide_new_app(
+            child, request.data.get("pacchetto"), request.data["minuti"], device
         )
-        return Response(_regole(r))
+        return Response(_regole_app(d))
 
 
 class Pin(ParentView):
@@ -453,7 +481,7 @@ class Telefono(ParentView):
             FamilyDevice, pk=pk, child__in=services.children_for(request.user)
         )
         services.set_device(request.user, device, request.data)
-        return Response(_dispositivo(device, timezone.now()))
+        return Response(_dispositivo(device, timezone.now(), dettaglio=True))
 
     def delete(self, request, pk):
         device = get_object_or_404(
