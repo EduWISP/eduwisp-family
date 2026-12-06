@@ -881,3 +881,62 @@ def test_stato_delle_chiamate_e_maggiorenni(famiglia):
 
     Child.objects.filter(pk=figlio).update(birth_date=date(2000, 1, 1))
     assert tel.get(P + "telefono/regole").json()["blocca_chiamate"] is False
+
+
+def _indice_di_prova(percorso):
+    import sqlite3
+
+    from eduwisp_family.indirizzi import SCHEMA
+
+    c = sqlite3.connect(percorso)
+    c.executescript(SCHEMA)
+    c.execute("INSERT INTO strade (id, nome) VALUES (1, 'Via Roma'), (2, 'Via Lunga')")
+    c.execute("INSERT INTO comuni (id, nome) VALUES (1, 'Città di Esempio')")
+    punti = [
+        (1, 1, "12", 1, 40.66000, 16.60000, "pos_civici"),
+        (2, 1, "14", None, 40.66030, 16.60000, "pos_civici"),
+        (3, 2, None, None, 40.66300, 16.60000, "pos_strade"),
+    ]
+    for pid, strada, civico, comune, lat, lon, rtree in punti:
+        c.execute(
+            "INSERT INTO punti VALUES (?, ?, ?, ?, ?, ?)", (pid, strada, civico, comune, lat, lon)
+        )
+        c.execute(f"INSERT INTO {rtree} VALUES (?, ?, ?, ?, ?)", (pid, lat, lat, lon, lon))
+    c.commit()
+    c.close()
+
+
+def test_indirizzo_dalla_posizione(tmp_path, settings):
+    from eduwisp_family import indirizzi
+
+    percorso = str(tmp_path / "indirizzi.sqlite")
+    _indice_di_prova(percorso)
+    settings.EDUWISP_FAMILY_INDIRIZZI = percorso
+    indirizzi._indirizzo.cache_clear()
+    # Davanti al civico 12 (pochi metri).
+    assert indirizzi.indirizzo(40.66002, 16.60001) == "Via Roma 12, Città di Esempio"
+    # Civico senza comune: il comune arriva dal civico più vicino che ce l'ha.
+    assert indirizzi.indirizzo(40.66031, 16.60000) == "Via Roma 14, Città di Esempio"
+    # Nessun civico vicino, ma una strada con nome.
+    assert indirizzi.indirizzo(40.66290, 16.60010) == "Via Lunga, Città di Esempio"
+    # Lontano da tutto.
+    assert indirizzi.indirizzo(41.0, 17.0) is None
+    # Senza indice, nessun indirizzo e nessun errore.
+    settings.EDUWISP_FAMILY_INDIRIZZI = ""
+    assert indirizzi.indirizzo(40.66, 16.6) is None
+    settings.EDUWISP_FAMILY_INDIRIZZI = str(tmp_path / "manca.sqlite")
+    assert indirizzi.indirizzo(40.66, 16.6) is None
+
+
+def test_indirizzo_nella_scheda_del_figlio(famiglia, tmp_path, settings):
+    from eduwisp_family import indirizzi
+
+    percorso = str(tmp_path / "indirizzi.sqlite")
+    _indice_di_prova(percorso)
+    settings.EDUWISP_FAMILY_INDIRIZZI = percorso
+    indirizzi._indirizzo.cache_clear()
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, _ = telefono(api, figlio)
+    tel.post(P + "telefono/stato", {"posizione": {"lat": 40.66001, "lon": 16.6}}, format="json")
+    posizione = api.get(f"{P}figli/{figlio}").json()["telefoni"][0]["posizione"]
+    assert posizione["indirizzo"] == "Via Roma 12, Città di Esempio"

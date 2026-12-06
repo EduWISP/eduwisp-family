@@ -11,6 +11,7 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 - nginx non registra le tessere della mappa (rivelerebbero la zona) né le richieste dei telefoni dei figli;
 - **verifica in due passaggi obbligatoria** (TOTP, ADR-0025) per i familiari: con la sola password non si vede il figlio;
 - la posizione è **cifrata** nel database (AES-256-GCM, chiave fuori dal database): una copia del database non dice dove si trova il figlio;
+- l'**indirizzo** (via e numero civico) si ricava sul server stesso da un indice OpenStreetMap locale: **le coordinate non vengono mai mandate a servizi esterni** di geocodifica, e l'indirizzo non si salva (si calcola quando il familiare guarda);
 - si registra **chi ha visto la posizione e quando**, senza coordinate: lo vedono i familiari, si cancella dopo 90 giorni;
 - in produzione il server è un'**istanza separata** e il ruolo Ansible rifiuta di installarlo con la scuola; la demo, con soli dati fittizi, usa la stessa installazione.
 

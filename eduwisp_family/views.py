@@ -23,7 +23,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services
+from . import indirizzi, services
 from .models import (
     Alert,
     AllowedNumber,
@@ -184,6 +184,8 @@ def _dispositivo(d, now, chi=None, dettaglio=False):
         loc = LastLocation.objects.filter(device=d).first()
         if loc is not None:
             posizione = loc.leggi() | {"il": loc.taken_at.isoformat()}
+            # Via e numero civico dall'indice locale: le coordinate non escono dal server.
+            posizione["indirizzo"] = indirizzi.indirizzo(posizione["lat"], posizione["lon"])
             if chi is not None:
                 services.record_location_view(chi, d.child, now)
     return {
