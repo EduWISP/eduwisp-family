@@ -312,8 +312,9 @@ def _figlio(child, now, dettaglio=False, chi=None):
                     "dettaglio": a.detail,
                     "il": a.created_at.isoformat(),
                     "letto": a.read_at is not None,
+                    "dispositivo": a.device.model if a.device else "",
                 }
-                for a in child.alerts.all()[:30]
+                for a in child.alerts.select_related("device")[:30]
             ],
             "accessi_posizione": [
                 {"chi": v.viewer_name, "il": v.viewed_at.isoformat()}
