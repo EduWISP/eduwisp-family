@@ -1000,7 +1000,7 @@ def _indice_di_prova(percorso):
         c.execute(
             "INSERT INTO punti VALUES (?, ?, ?, ?, ?, ?)", (pid, strada, civico, comune, lat, lon)
         )
-        c.execute(f"INSERT INTO {rtree} VALUES (?, ?, ?, ?, ?)", (pid, lat, lat, lon, lon))
+        c.execute(f"INSERT INTO {rtree} VALUES (?, ?, ?, ?, ?)", (pid, lat, lat, lon, lon))  # noqa: S608
     c.commit()
     c.close()
 

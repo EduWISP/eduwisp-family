@@ -20,12 +20,12 @@ from .models import (
     CallsState,
     Child,
     ChildGuardian,
-    GuardianRole,
     DeviceKind,
     ExtraTimeRequest,
     FamilyDevice,
     FamilyNumber,
     GuardianInvite,
+    GuardianRole,
     LastLocation,
     LocationView,
     PairingCode,
@@ -732,7 +732,8 @@ def rules_for_device(device, now=None):
         "consenso_posizione": device.location_consent,
         # Dai 18 anni il ragazzo può togliere l'app; prima solo con il familiare.
         "rimozione_consentita": adulto or device.released_at is not None,
-        # Versione che il genitore ha autorizzato a installare (ADR-0034); vuoto = niente da installare.
+        # Versione che il genitore ha autorizzato a installare (ADR-0034);
+        # vuoto = niente da installare.
         "aggiornamento_autorizzato": device.update_authorized,
         # Solo computer: ora in cui spegnersi (avvisando prima chi lo usa); null = niente.
         "spegni_alle": device.shutdown_at.isoformat() if device.shutdown_at else None,
@@ -843,10 +844,13 @@ def _alert(device, kind, detail=""):
     return Alert.objects.create(child=device.child, device=device, kind=kind, detail=detail[:200])
 
 
-def _versione_valida(v):
-    import re
+VERSIONE = re.compile(r"\d{1,6}\.\d{1,6}\.\d{1,6}(-[0-9A-Za-z.]{1,20})?")
 
-    return bool(re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", v or ""))
+
+def _versione_valida(v):
+    # Lunghezza e ripetizioni limitate: nessuna espressione lenta su testi costruiti apposta.
+    v = v or ""
+    return len(v) <= 32 and bool(VERSIONE.fullmatch(v))
 
 
 def _piu_recente(nuova, vecchia):

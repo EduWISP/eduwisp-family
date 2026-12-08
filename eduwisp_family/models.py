@@ -76,12 +76,6 @@ class ChildGuardian(models.Model):
     role = models.CharField("ruolo", max_length=10, choices=GuardianRole.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    @property
-    def display_name(self):
-        """«Michele Salerno (papà)»: il ruolo accanto al nome, in ogni elenco e avviso."""
-        nome = self.user.get_full_name() or self.user.get_username()
-        return f"{nome} ({self.get_role_display()})" if self.role else nome
-
     class Meta:
         verbose_name = "familiare"
         verbose_name_plural = "familiari"
@@ -91,6 +85,12 @@ class ChildGuardian(models.Model):
 
     def __str__(self):
         return f"{self.user} → {self.child}"
+
+    @property
+    def display_name(self):
+        """«Mario Rossi (papà)»: il ruolo accanto al nome, in ogni elenco e avviso."""
+        nome = self.user.get_full_name() or self.user.get_username()
+        return f"{nome} ({self.get_role_display()})" if self.role else nome
 
 
 class Rules(models.Model):
@@ -114,7 +114,8 @@ class Rules(models.Model):
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
     # Chiamate in uscita: passano solo le emergenze e la rubrica dei familiari (ADR-0029).
     block_calls = models.BooleanField("blocca le chiamate", default=False)
-    # Aggiornamenti di sicurezza installati senza aspettare il genitore (ADR-0034), sempre solo se firmati.
+    # Aggiornamenti di sicurezza installati senza aspettare il genitore (ADR-0034),
+    # sempre solo se firmati.
     auto_security_updates = models.BooleanField(
         "installa da solo gli aggiornamenti di sicurezza", default=False
     )
@@ -190,7 +191,8 @@ class FamilyDevice(models.Model):
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
     calls_state = models.CharField("blocco delle chiamate", max_length=12, blank=True)
-    # Aggiornamenti automatici firmati (ADR-0034): versione verificata dal dispositivo e versione autorizzata dal genitore.
+    # Aggiornamenti automatici firmati (ADR-0034): versione verificata dal dispositivo
+    # e versione autorizzata dal genitore.
     update_available = models.CharField("aggiornamento disponibile", max_length=32, blank=True)
     update_authorized = models.CharField("aggiornamento autorizzato", max_length=32, blank=True)
     # Solo computer: il genitore lo fa spegnere, con qualche minuto per salvare il lavoro.

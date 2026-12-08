@@ -273,7 +273,8 @@ def _figlio(child, now, dettaglio=False, chi=None):
             _dispositivo(d, now, chi, dettaglio) for d in child.devices.order_by("paired_at")
         ],
         # Il pallino nell'elenco: gli avvisi che la scheda del figlio mostra, più le app ancora da
-        # decidere. Nuove app e tempo extra hanno le loro sezioni (e le richieste il loro conteggio).
+        # decidere. Nuove app e tempo extra hanno le loro sezioni
+        # (e le richieste il loro conteggio).
         "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True)
         .exclude(kind__in=[AlertKind.NUOVA_APP, AlertKind.TEMPO_EXTRA])
         .count()
