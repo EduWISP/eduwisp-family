@@ -1041,3 +1041,19 @@ def test_indirizzo_nella_scheda_del_figlio(famiglia, tmp_path, settings):
     tel.post(P + "telefono/stato", {"posizione": {"lat": 40.66001, "lon": 16.6}}, format="json")
     posizione = api.get(f"{P}figli/{figlio}").json()["telefoni"][0]["posizione"]
     assert posizione["indirizzo"] == "Via Roma 12, Città di Esempio"
+
+
+def test_ruolo_accanto_al_nome(famiglia):
+    api = famiglia["api"]
+    f = famiglia["figlio"]
+    assert api.get(f"{P}figli/{f}").json()["mio_ruolo"] == ""
+    assert api.put(f"{P}ruolo", {"ruolo": "astronauta"}, format="json").status_code == 400
+    from eduwisp_family.models import Rules
+
+    versione = Rules.objects.get(child_id=f).version
+    assert api.put(f"{P}ruolo", {"ruolo": "papa"}, format="json").json() == {"ruolo": "papa"}
+    dati = api.get(f"{P}figli/{f}").json()
+    assert dati["mio_ruolo"] == "papa"
+    assert all(n.endswith("(papà)") for n in dati["familiari"])
+    # Il dispositivo del figlio riceve i nomi nuovi.
+    assert Rules.objects.get(child_id=f).version == versione + 1

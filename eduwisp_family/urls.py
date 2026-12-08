@@ -39,6 +39,7 @@ urlpatterns = [
     path(P + "figli/<int:pk>/invito", views.Invito.as_view(), name="invito"),
     path(P + "figli/<int:pk>/esci", views.Esci.as_view(), name="esci"),
     path(P + "inviti/accetta", views.AccettaInvito.as_view(), name="accetta_invito"),
+    path(P + "ruolo", views.Ruolo.as_view(), name="ruolo"),
     path(P + "figli/<int:pk>/avvisi-letti", views.AvvisiLetti.as_view(), name="avvisi_letti"),
     path(P + "tempo-extra/<int:pk>", views.DecidiTempoExtra.as_view(), name="decidi_tempo_extra"),
     path(P + "telefoni/<uuid:pk>/segui", views.SeguiOra.as_view(), name="segui"),

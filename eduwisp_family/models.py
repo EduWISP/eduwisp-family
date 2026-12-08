@@ -56,6 +56,16 @@ class Child(models.Model):
         return anni >= MAGGIORE_ETA
 
 
+class GuardianRole(models.TextChoices):
+    """Chi è per il figlio: distingue anche due familiari con lo stesso nome."""
+
+    PAPA = "papa", "papà"
+    MAMMA = "mamma", "mamma"
+    NONNO = "nonno", "nonno"
+    NONNA = "nonna", "nonna"
+    TUTORE = "tutore", "tutore"
+
+
 class ChildGuardian(models.Model):
     """Familiare che gestisce il Family Control del figlio."""
 
@@ -63,7 +73,14 @@ class ChildGuardian(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
     )
+    role = models.CharField("ruolo", max_length=10, choices=GuardianRole.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def display_name(self):
+        """«Michele Salerno (papà)»: il ruolo accanto al nome, in ogni elenco e avviso."""
+        nome = self.user.get_full_name() or self.user.get_username()
+        return f"{nome} ({self.get_role_display()})" if self.role else nome
 
     class Meta:
         verbose_name = "familiare"

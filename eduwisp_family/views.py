@@ -323,10 +323,10 @@ def _figlio(child, now, dettaglio=False, chi=None):
                 {"chi": v.viewer_name, "il": v.viewed_at.isoformat()}
                 for v in child.location_views.all()[:20]
             ],
-            "familiari": sorted(
-                g.user.get_full_name() or g.user.get_username()
-                for g in child.guardians.select_related("user")
-            ),
+            "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
+            # Il ruolo di chi guarda: si sceglie una volta e vale per tutti i suoi figli.
+            "mio_ruolo": child.guardians.filter(user=chi).values_list("role", flat=True).first()
+            or "",
         }
     return dati
 
@@ -511,6 +511,13 @@ class AccettaInvito(ParentView):
     def post(self, request):
         child = services.accept_invite(request.user, request.data.get("codice"))
         return Response(_figlio(child, timezone.now(), dettaglio=True), status=201)
+
+
+class Ruolo(ParentView):
+    """Il familiare dice chi è (papà, mamma…): il ruolo compare accanto al suo nome."""
+
+    def put(self, request):
+        return Response({"ruolo": services.set_role(request.user, request.data.get("ruolo", ""))})
 
 
 class Esci(ParentView):

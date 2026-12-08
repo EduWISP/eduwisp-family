@@ -20,6 +20,7 @@ from .models import (
     CallsState,
     Child,
     ChildGuardian,
+    GuardianRole,
     DeviceKind,
     ExtraTimeRequest,
     FamilyDevice,
@@ -82,7 +83,7 @@ def create_child(user, name, birth_date=None):
     if not name:
         raise ValidationError("Il nome è obbligatorio.")
     child = Child.objects.create(name=name[:60], birth_date=birth_date)
-    ChildGuardian.objects.create(child=child, user=user)
+    ChildGuardian.objects.create(child=child, user=user, role=_ruolo_di(user))
     Rules.objects.create(child=child)
     return child
 
@@ -110,6 +111,34 @@ def _pulisci(codice):
 
 def _nome(user):
     return user.get_full_name() or user.get_username()
+
+
+def _ruolo_di(user):
+    """Il ruolo che il familiare ha già scelto (vale per tutti i suoi figli)."""
+    return (
+        ChildGuardian.objects.filter(user=user)
+        .exclude(role="")
+        .values_list("role", flat=True)
+        .first()
+        or ""
+    )
+
+
+def _nome_familiare(user, child):
+    g = ChildGuardian.objects.filter(child=child, user=user).select_related("user").first()
+    return g.display_name if g else _nome(user)
+
+
+@transaction.atomic
+def set_role(user, ruolo):
+    """«Sono il papà / la mamma…»: vale per tutti i figli che il familiare segue."""
+    if ruolo not in ("", *GuardianRole.values):
+        raise ValidationError("ruolo: valore non valido.")
+    legami = ChildGuardian.objects.filter(user=user)
+    legami.update(role=ruolo)
+    # Il nome con il ruolo compare anche sul dispositivo del figlio.
+    Rules.objects.filter(child__guardians__user=user).update(version=F("version") + 1)
+    return ruolo
 
 
 def new_invite(user, child, now=None):
@@ -146,8 +175,8 @@ def accept_invite(user, codice, now=None):
         raise ValidationError(f"Segui già {child.name}.")
     invito.used_at, invito.used_by = now, user
     invito.save(update_fields=["used_at", "used_by"])
-    ChildGuardian.objects.create(child=child, user=user)
-    Alert.objects.create(child=child, kind=AlertKind.FAMILIARE, detail=_nome(user)[:200])
+    g = ChildGuardian.objects.create(child=child, user=user, role=_ruolo_di(user))
+    Alert.objects.create(child=child, kind=AlertKind.FAMILIARE, detail=g.display_name[:200])
     _cambiate(child)
     return child
 
@@ -666,10 +695,7 @@ def rules_for_device(device, now=None):
     return {
         "versione": r.version,
         "figlio": child.name,
-        "familiari": sorted(
-            g.user.get_full_name() or g.user.get_username()
-            for g in child.guardians.select_related("user")
-        ),
+        "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
         "limite_giornaliero": r.daily_limit_minutes,
         "tempo_extra_oggi": extra_minutes_today(child, now),
         # Vale solo per questo giorno: un telefono senza rete non riusa l'extra di ieri.
@@ -1015,5 +1041,5 @@ def record_location_view(user, child, now=None):
     ).exists():
         return
     LocationView.objects.create(
-        child=child, user=user, viewer_name=_nome(user)[:150], viewed_at=now
+        child=child, user=user, viewer_name=_nome_familiare(user, child)[:150], viewed_at=now
     )
