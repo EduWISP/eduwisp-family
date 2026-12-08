@@ -23,12 +23,14 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services
+from . import indirizzi, services
 from .models import (
     Alert,
+    AlertKind,
     Child,
     ExtraTimeRequest,
     FamilyDevice,
+    FamilyNumber,
     LastLocation,
     Place,
     RequestStatus,
@@ -164,13 +166,27 @@ class ParentView(_Base):
         return services.child_for(self.request.user, pk)
 
 
-def _dispositivo(d, now, chi=None):
+def _regole_app(d):
+    """Regole delle app di un dispositivo, o il modello del figlio (Rules)."""
+    return {
+        "app_bloccate": d.blocked_apps,
+        "solo_scelte": d.only_chosen,
+        "app_scelte": d.chosen_apps,
+        "approva_nuove": d.approve_new,
+        "limiti_app": d.app_limits,
+        "sempre_consentite": d.always_allowed,
+    }
+
+
+def _dispositivo(d, now, chi=None, dettaglio=False):
     """``chi``: il familiare che guarda; se vede una posizione, l'accesso si registra."""
     posizione = None
     if d.location_allowed(timezone.localdate(now)):
         loc = LastLocation.objects.filter(device=d).first()
         if loc is not None:
             posizione = loc.leggi() | {"il": loc.taken_at.isoformat()}
+            # Via e numero civico dall'indice locale: le coordinate non escono dal server.
+            posizione["indirizzo"] = indirizzi.indirizzo(posizione["lat"], posizione["lon"])
             if chi is not None:
                 services.record_location_view(chi, d.child, now)
     return {
@@ -178,6 +194,7 @@ def _dispositivo(d, now, chi=None):
         "modello": d.model,
         "tipo": d.kind,
         "posizione_attiva": d.location_enabled,
+        "chiamate": d.calls_state,
         "dal_vivo": services.live_seconds(d, now),
         "limite_giornaliero": d.daily_limit_minutes,
         "versione": d.app_version,
@@ -185,10 +202,34 @@ def _dispositivo(d, now, chi=None):
         "ultimo_contatto": d.last_seen_at.isoformat() if d.last_seen_at else None,
         "protezioni": d.protections,
         "protetto": bool(d.protections) and all(d.protections.values()),
+        # Spento o senza rete da più di 30 minuti: le protezioni sono quelle dell'ultimo contatto
+        # e non vanno lette come «spente».
+        "non_risponde": d.last_seen_at is None or now - d.last_seen_at > services.SILENZIO,
         "posizione": posizione,
         "rimozione_chiesta": d.removal_requested_at is not None and d.released_at is None,
         "rimozione_consentita": d.released_at is not None,
-    }
+        "aggiornamento_disponibile": d.update_available,
+        "aggiornamento_autorizzato": d.update_authorized,
+        "spegni_alle": d.shutdown_at.isoformat() if d.shutdown_at else None,
+    } | (
+        {
+            # Ogni dispositivo ha le sue app e le sue regole: il PC non è il telefono.
+            # Regole di questo dispositivo: tempo, notte e app.
+            "regole": {
+                "limite_giornaliero": d.daily_limit_minutes,
+                "notte_dalle": d.bedtime_start.strftime("%H:%M") if d.bedtime_start else None,
+                "notte_fino": d.bedtime_end.strftime("%H:%M") if d.bedtime_end else None,
+                **_regole_app(d),
+            },
+            "app_installate": [
+                {"pacchetto": p, "nome": n}
+                for p, n in sorted(d.installed_apps.items(), key=lambda a: (a[1].lower(), a[0]))
+            ],
+            "app_da_approvare": services.device_apps_to_approve(d),
+        }
+        if dettaglio
+        else {}
+    )
 
 
 def _uso(child, giorni, today):
@@ -212,12 +253,9 @@ def _regole(r):
         "limite_giornaliero": r.daily_limit_minutes,
         "notte_dalle": r.bedtime_start.strftime("%H:%M") if r.bedtime_start else None,
         "notte_fino": r.bedtime_end.strftime("%H:%M") if r.bedtime_end else None,
-        "app_bloccate": r.blocked_apps,
-        "solo_scelte": r.only_chosen,
-        "app_scelte": r.chosen_apps,
-        "approva_nuove": r.approve_new,
-        "limiti_app": r.app_limits,
-        "sempre_consentite": r.always_allowed,
+        "blocca_chiamate": r.block_calls,
+        # Modello per i dispositivi nuovi; quelle in uso sono in ogni dispositivo («regole_app»).
+        **_regole_app(r),
         "pausa_fino": r.pause_until.isoformat()
         if r.pause_until and r.pause_until > timezone.now()
         else None,
@@ -231,8 +269,16 @@ def _figlio(child, now, dettaglio=False, chi=None):
         "nome": child.name,
         "data_nascita": child.birth_date.isoformat() if child.birth_date else None,
         "maggiorenne": child.is_adult(oggi),
-        "telefoni": [_dispositivo(d, now, chi) for d in child.devices.order_by("paired_at")],
-        "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True).count(),
+        "telefoni": [
+            _dispositivo(d, now, chi, dettaglio) for d in child.devices.order_by("paired_at")
+        ],
+        # Il pallino nell'elenco: gli avvisi che la scheda del figlio mostra, più le app ancora da
+        # decidere. Nuove app e tempo extra hanno le loro sezioni
+        # (e le richieste il loro conteggio).
+        "avvisi_da_leggere": child.alerts.filter(read_at__isnull=True)
+        .exclude(kind__in=[AlertKind.NUOVA_APP, AlertKind.TEMPO_EXTRA])
+        .count()
+        + len(services.apps_to_approve(child)),
         "richieste_in_attesa": child.extra_requests.filter(status=RequestStatus.IN_ATTESA).count(),
     }
     if dettaglio:
@@ -247,6 +293,8 @@ def _figlio(child, now, dettaglio=False, chi=None):
             "uso": _uso(child, 7, oggi),
             "app_installate": services.installed_apps(child),
             "luoghi": [{"id": p.pk} | p.leggi() for p in child.places.all()],
+            # Compatibilità con le app che mostrano la rubrica dentro il figlio.
+            "numeri_consentiti": services.numbers_for_child(child),
             "app_da_approvare": services.apps_to_approve(child),
             "richieste": [
                 {
@@ -268,17 +316,18 @@ def _figlio(child, now, dettaglio=False, chi=None):
                     "dettaglio": a.detail,
                     "il": a.created_at.isoformat(),
                     "letto": a.read_at is not None,
+                    "dispositivo": a.device.model if a.device else "",
                 }
-                for a in child.alerts.all()[:30]
+                for a in child.alerts.select_related("device")[:30]
             ],
             "accessi_posizione": [
                 {"chi": v.viewer_name, "il": v.viewed_at.isoformat()}
                 for v in child.location_views.all()[:20]
             ],
-            "familiari": sorted(
-                g.user.get_full_name() or g.user.get_username()
-                for g in child.guardians.select_related("user")
-            ),
+            "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
+            # Il ruolo di chi guarda: si sceglie una volta e vale per tutti i suoi figli.
+            "mio_ruolo": child.guardians.filter(user=chi).values_list("role", flat=True).first()
+            or "",
         }
     return dati
 
@@ -296,7 +345,12 @@ class Figli(ParentView):
     def get(self, request):
         now = timezone.now()
         figli = services.children_for(request.user)
-        return Response({"figli": [_figlio(c, now, chi=request.user) for c in figli]})
+        return Response(
+            {
+                "figli": [_figlio(c, now, chi=request.user) for c in figli],
+                "rubrica": _rubrica(request.user),
+            }
+        )
 
     def post(self, request):
         child = services.create_child(
@@ -341,14 +395,54 @@ class Luogo(ParentView):
         return Response(status=204)
 
 
+def _rubrica(user):
+    return [{"id": n.pk} | n.leggi() for n in services.family_numbers(user)]
+
+
+class Rubrica(ParentView):
+    """Rubrica di famiglia: i numeri si scrivono una volta e valgono per tutti i figli."""
+
+    def get(self, request):
+        return Response({"rubrica": _rubrica(request.user)})
+
+    def post(self, request):
+        voce = services.add_number(request.user, request.data)
+        return Response({"id": voce.pk} | voce.leggi(), status=201)
+
+
+class Numeri(ParentView):
+    """Vecchio percorso dentro il figlio: aggiunge alla rubrica di famiglia."""
+
+    def post(self, request, pk):
+        self.child(pk)
+        voce = services.add_number(request.user, request.data)
+        return Response({"id": voce.pk} | voce.leggi(), status=201)
+
+
+class Numero(ParentView):
+    def delete(self, request, pk):
+        try:
+            voce = services.number_for(request.user, pk)
+        except FamilyNumber.DoesNotExist:
+            raise Http404 from None
+        services.remove_number(request.user, voce)
+        return Response(status=204)
+
+
 class NuovaApp(ParentView):
     def post(self, request, pk):
         if "minuti" not in request.data:
             raise ValidationError("Minuti: 0 per bloccare, null per lasciarla libera.")
-        r = services.decide_new_app(
-            self.child(pk), request.data.get("pacchetto"), request.data["minuti"]
+        child = self.child(pk)
+        device = None
+        if request.data.get("dispositivo"):
+            device = get_object_or_404(
+                FamilyDevice, pk=request.data["dispositivo"], child=child, released_at__isnull=True
+            )
+        d = services.decide_new_app(
+            child, request.data.get("pacchetto"), request.data["minuti"], device
         )
-        return Response(_regole(r))
+        return Response(_regole_app(d))
 
 
 class Pin(ParentView):
@@ -420,6 +514,13 @@ class AccettaInvito(ParentView):
         return Response(_figlio(child, timezone.now(), dettaglio=True), status=201)
 
 
+class Ruolo(ParentView):
+    """Il familiare dice chi è (papà, mamma…): il ruolo compare accanto al suo nome."""
+
+    def put(self, request):
+        return Response({"ruolo": services.set_role(request.user, request.data.get("ruolo", ""))})
+
+
 class Esci(ParentView):
     def post(self, request, pk):
         cancellato = services.leave(request.user, self.child(pk))
@@ -432,7 +533,7 @@ class Telefono(ParentView):
             FamilyDevice, pk=pk, child__in=services.children_for(request.user)
         )
         services.set_device(request.user, device, request.data)
-        return Response(_dispositivo(device, timezone.now()))
+        return Response(_dispositivo(device, timezone.now(), dettaglio=True))
 
     def delete(self, request, pk):
         device = get_object_or_404(

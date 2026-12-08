@@ -56,6 +56,16 @@ class Child(models.Model):
         return anni >= MAGGIORE_ETA
 
 
+class GuardianRole(models.TextChoices):
+    """Chi è per il figlio: distingue anche due familiari con lo stesso nome."""
+
+    PAPA = "papa", "papà"
+    MAMMA = "mamma", "mamma"
+    NONNO = "nonno", "nonno"
+    NONNA = "nonna", "nonna"
+    TUTORE = "tutore", "tutore"
+
+
 class ChildGuardian(models.Model):
     """Familiare che gestisce il Family Control del figlio."""
 
@@ -63,6 +73,7 @@ class ChildGuardian(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_children"
     )
+    role = models.CharField("ruolo", max_length=10, choices=GuardianRole.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -75,9 +86,16 @@ class ChildGuardian(models.Model):
     def __str__(self):
         return f"{self.user} → {self.child}"
 
+    @property
+    def display_name(self):
+        """«Mario Rossi (papà)»: il ruolo accanto al nome, in ogni elenco e avviso."""
+        nome = self.user.get_full_name() or self.user.get_username()
+        return f"{nome} ({self.get_role_display()})" if self.role else nome
+
 
 class Rules(models.Model):
-    """Regole del figlio, uguali su tutti i suoi telefoni."""
+    """Regole del figlio: limite totale e pausa per tutti i dispositivi; notte e app sono il
+    modello dei dispositivi (ognuno ha le sue) e, cambiate qui, valgono per tutti."""
 
     child = models.OneToOneField(Child, on_delete=models.CASCADE, related_name="rules")
     daily_limit_minutes = models.PositiveIntegerField(
@@ -85,15 +103,22 @@ class Rules(models.Model):
     )
     bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
     bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
+    # Regole delle app: modello per i dispositivi collegati d'ora in poi e per «applica a tutti».
+    # Ogni dispositivo ha le sue (FamilyDevice): le app di un telefono non sono quelle del PC.
     blocked_apps = models.JSONField("app bloccate", default=list, blank=True)
     # Con «solo le scelte» tutto è bloccato, anche le app nuove, tranne queste e quelle a tempo.
     only_chosen = models.BooleanField("solo le app scelte", default=False)
     chosen_apps = models.JSONField("app scelte", default=list, blank=True)
     # In partenza tutto è libero, ma un'app installata dopo il collegamento va approvata.
     approve_new = models.BooleanField("approva le app nuove", default=True)
-    # Anche questo elenco dice quali app usa il figlio: cifrato come quello installato.
-    approved_encrypted = models.TextField(blank=True, editable=False)
     app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
+    # Chiamate in uscita: passano solo le emergenze e la rubrica dei familiari (ADR-0029).
+    block_calls = models.BooleanField("blocca le chiamate", default=False)
+    # Aggiornamenti di sicurezza installati senza aspettare il genitore (ADR-0034),
+    # sempre solo se firmati.
+    auto_security_updates = models.BooleanField(
+        "installa da solo gli aggiornamenti di sicurezza", default=False
+    )
     always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
     # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
@@ -107,15 +132,6 @@ class Rules(models.Model):
 
     def __str__(self):
         return f"Regole di {self.child}"
-
-    @property
-    def approved_apps(self):
-        """App già viste o approvate, in chiaro solo in memoria."""
-        return leggi_json(self.approved_encrypted, f"eduwisp_family.Rules.app:{self.child_id}", [])
-
-    @approved_apps.setter
-    def approved_apps(self, valore):
-        self.approved_encrypted = scrivi_json(valore, f"eduwisp_family.Rules.app:{self.child_id}")
 
     def _contesto_pin(self):
         return f"eduwisp_family.Rules.pin:{self.child_id}"
@@ -133,10 +149,11 @@ class Rules(models.Model):
 class DeviceKind(models.TextChoices):
     TELEFONO = "phone", "telefono"
     TABLET = "tablet", "tablet"
+    COMPUTER = "computer", "computer"
 
 
 class FamilyDevice(models.Model):
-    """Telefono o tablet personale del figlio, collegato con un codice (ADR-0024)."""
+    """Telefono, tablet o computer personale del figlio, collegato con un codice (ADR-0024)."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="devices")
@@ -153,14 +170,33 @@ class FamilyDevice(models.Model):
     installed_encrypted = models.TextField(blank=True, editable=False)
     # Primo elenco ricevuto: quelle app c'erano già e sono approvate.
     apps_baseline = models.BooleanField(default=False, editable=False)
+    # Regole delle app di questo dispositivo (stesso significato dei campi di Rules).
+    blocked_apps = models.JSONField("app bloccate", default=list, blank=True)
+    only_chosen = models.BooleanField("solo le app scelte", default=False)
+    chosen_apps = models.JSONField("app scelte", default=list, blank=True)
+    approve_new = models.BooleanField("approva le app nuove", default=True)
+    # Anche questo elenco dice quali app usa il figlio: cifrato come quello installato.
+    approved_encrypted = models.TextField(blank=True, editable=False)
+    app_limits = models.JSONField("limiti per app (minuti)", default=dict, blank=True)
+    always_allowed = models.JSONField("app sempre consentite", default=list, blank=True)
     location_enabled = models.BooleanField("posizione scelta dal familiare", default=True)
     live_until = models.DateTimeField(null=True, blank=True, editable=False)
     daily_limit_minutes = models.PositiveIntegerField(
         "limite giornaliero di questo dispositivo (minuti)", null=True, blank=True
     )
+    # Notte di questo dispositivo: parte da quella del figlio e si cambia da sola.
+    bedtime_start = models.TimeField("blocco notturno dalle", null=True, blank=True)
+    bedtime_end = models.TimeField("blocco notturno fino alle", null=True, blank=True)
     location_consent = models.BooleanField(
         "consenso alla posizione (dai 18 anni)", null=True, blank=True
     )
+    calls_state = models.CharField("blocco delle chiamate", max_length=12, blank=True)
+    # Aggiornamenti automatici firmati (ADR-0034): versione verificata dal dispositivo
+    # e versione autorizzata dal genitore.
+    update_available = models.CharField("aggiornamento disponibile", max_length=32, blank=True)
+    update_authorized = models.CharField("aggiornamento autorizzato", max_length=32, blank=True)
+    # Solo computer: il genitore lo fa spegnere, con qualche minuto per salvare il lavoro.
+    shutdown_at = models.DateTimeField("spegnimento alle", null=True, blank=True)
     removal_requested_at = models.DateTimeField("rimozione chiesta il", null=True, blank=True)
     released_at = models.DateTimeField("rimozione confermata il", null=True, blank=True)
     silent_alerted_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -184,12 +220,32 @@ class FamilyDevice(models.Model):
         contesto = f"eduwisp_family.FamilyDevice.app:{self.pk}"
         self.installed_encrypted = scrivi_json(valore, contesto)
 
+    @property
+    def approved_apps(self):
+        """App già viste o approvate su questo dispositivo, in chiaro solo in memoria."""
+        return leggi_json(
+            self.approved_encrypted, f"eduwisp_family.FamilyDevice.approvate:{self.pk}", []
+        )
+
+    @approved_apps.setter
+    def approved_apps(self, valore):
+        contesto = f"eduwisp_family.FamilyDevice.approvate:{self.pk}"
+        self.approved_encrypted = scrivi_json(valore, contesto)
+
     def location_allowed(self, today=None):
         """Solo se il familiare la tiene accesa su questo dispositivo (sempre visibile al
         figlio); dai 18 anni serve anche il consenso del ragazzo."""
         return self.location_enabled and (
             not self.child.is_adult(today) or self.location_consent is True
         )
+
+
+class CallsState(models.TextChoices):
+    """Cosa può fare il dispositivo con le chiamate, come lo dichiara la sua app."""
+
+    NON_SUPPORTATO = "unsupported", "non può bloccare le chiamate"
+    DA_ATTIVARE = "missing", "permesso da attivare"
+    PRONTO = "ready", "pronto"
 
 
 class PairingCode(models.Model):
@@ -302,6 +358,36 @@ class Place(models.Model):
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
 
 
+class FamilyNumber(models.Model):
+    """Rubrica della famiglia: numero che i figli possono sempre chiamare (genitori, nonni, zii).
+    Lo aggiunge un familiare una volta sola e vale per tutti i figli che segue; i numeri di un
+    figlio sono quelli di tutti i suoi familiari. Nome e numero di un'altra persona, quindi
+    **cifrati**. Nessun registro delle chiamate (ADR-0029)."""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_numbers"
+    )
+    data_encrypted = models.TextField(editable=False)
+
+    class Meta:
+        verbose_name = "numero della rubrica di famiglia"
+        verbose_name_plural = "rubrica di famiglia"
+        ordering = ["pk"]
+
+    def __str__(self):
+        return f"Numero della famiglia di {self.owner}"
+
+    def _contesto(self):
+        return f"eduwisp_family.FamilyNumber:{self.owner_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"nome", "numero"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
+
+
 class LocationView(models.Model):
     """Chi ha visto la posizione del figlio e quando (senza coordinate), per la trasparenza tra
     familiari e per dimostrare il rispetto del GDPR. Conservato [ACCESSI_GIORNI] giorni."""
@@ -386,6 +472,7 @@ class AlertKind(models.TextChoices):
     TEMPO_EXTRA = "extra_time", "richiesta di tempo extra"
     NUOVA_APP = "new_app", "nuova app da approvare"
     FAMILIARE = "guardian", "un familiare si è aggiunto"
+    AGGIORNAMENTO = "update", "aggiornamento da autorizzare"
 
 
 class Alert(models.Model):
