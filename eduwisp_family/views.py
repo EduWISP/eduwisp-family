@@ -202,6 +202,9 @@ def _dispositivo(d, now, chi=None, dettaglio=False):
         "ultimo_contatto": d.last_seen_at.isoformat() if d.last_seen_at else None,
         "protezioni": d.protections,
         "protetto": bool(d.protections) and all(d.protections.values()),
+        # Spento o senza rete da più di 30 minuti: le protezioni sono quelle dell'ultimo contatto
+        # e non vanno lette come «spente».
+        "non_risponde": d.last_seen_at is None or now - d.last_seen_at > services.SILENZIO,
         "posizione": posizione,
         "rimozione_chiesta": d.removal_requested_at is not None and d.released_at is None,
         "rimozione_consentita": d.released_at is not None,

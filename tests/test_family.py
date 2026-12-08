@@ -174,6 +174,13 @@ def test_avvisi_protezioni_e_silenzio(famiglia):
     assert services.check_silent(now=timezone.now() + timedelta(hours=2)) == 0  # un solo avviso
     figlio = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()
     assert figlio["avvisi_da_leggere"] == 2
+    assert figlio["telefoni"][0]["non_risponde"] is False
+    # Spento da ore: le protezioni dell'ultimo contatto non sono «spente».
+    FamilyDevice.objects.filter(pk=device.pk).update(
+        last_seen_at=timezone.now() - timedelta(hours=2)
+    )
+    figlio = famiglia["api"].get(f"{P}figli/{famiglia['figlio']}").json()
+    assert figlio["telefoni"][0]["non_risponde"] is True
     assert famiglia["api"].post(f"{P}figli/{famiglia['figlio']}/avvisi-letti").json()["letti"] == 2
 
 
