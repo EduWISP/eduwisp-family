@@ -210,7 +210,7 @@ def _dispositivo(d, now, chi=None, dettaglio=False):
         "rimozione_consentita": d.released_at is not None,
         "aggiornamento_disponibile": d.update_available,
         "aggiornamento_autorizzato": d.update_authorized,
-        "spegni_alle": d.shutdown_at.isoformat() if d.shutdown_at else None,
+        "spegni_alle": s.isoformat() if (s := services.spegnimento_in_attesa(d)) else None,
     } | (
         {
             # Ogni dispositivo ha le sue app e le sue regole: il PC non è il telefono.

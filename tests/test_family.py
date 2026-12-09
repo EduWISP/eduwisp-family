@@ -657,6 +657,25 @@ def test_tempo_e_notte_per_dispositivo(famiglia):
     assert regole["limite_giornaliero"] == 120 and regole["limite_dispositivo"] == 60
 
 
+def test_aggiornamento_installato_non_resta_autorizzato(famiglia):
+    api, figlio = famiglia["api"], famiglia["figlio"]
+    tel, d = telefono(api, figlio)
+    tel.post(
+        P + "telefono/stato",
+        {"versione": "0.1.0", "aggiornamento": {"disponibile": "0.2.0"}},
+        format="json",
+    )
+    api.put(f"{P}telefoni/{d.pk}", {"autorizza_aggiornamento": True}, format="json")
+    # Il dispositivo si aggiorna e si fa sentire con la versione nuova.
+    tel.post(P + "telefono/stato", {"versione": "0.2.0"}, format="json")
+    d.refresh_from_db()
+    assert (d.update_available, d.update_authorized) == ("", "")
+    scheda = next(
+        x for x in api.get(f"{P}figli/{figlio}").json()["telefoni"] if x["id"] == str(d.pk)
+    )
+    assert scheda["aggiornamento_disponibile"] == "" and scheda["aggiornamento_autorizzato"] == ""
+
+
 def test_spegnimento_del_pc(famiglia):
     api, figlio = famiglia["api"], famiglia["figlio"]
     codice = api.post(f"{P}figli/{figlio}/codice").json()["codice"]
@@ -688,6 +707,11 @@ def test_spegnimento_del_pc(famiglia):
     services.report(d, {}, now=d.shutdown_at + timedelta(minutes=5))
     d.refresh_from_db()
     assert d.shutdown_at is None
+    # Il PC resta spento: dopo 10 minuti la richiesta non si mostra più al genitore.
+    api.put(url, {"spegni": 1}, format="json")
+    d.refresh_from_db()
+    assert services.spegnimento_in_attesa(d, now=d.shutdown_at + timedelta(minutes=5))
+    assert services.spegnimento_in_attesa(d, now=d.shutdown_at + timedelta(minutes=11)) is None
 
 
 def test_migrazione_regole_app_sui_dispositivi(famiglia):

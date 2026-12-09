@@ -865,6 +865,18 @@ def _piu_recente(nuova, vecchia):
     return chiave(nuova) > chiave(vecchia)
 
 
+# Uno spegnimento non avvenuto entro questo tempo non si mostra più: il PC era spento o non in rete.
+SPEGNIMENTO_SCADUTO = timedelta(minutes=10)
+
+
+def spegnimento_in_attesa(device, now=None):
+    """Ora dello spegnimento chiesto, se è ancora attuale (ADR-0035, punto 7)."""
+    now = now or timezone.now()
+    if device.shutdown_at and now < device.shutdown_at + SPEGNIMENTO_SCADUTO:
+        return device.shutdown_at
+    return None
+
+
 def _aggiornamento(device, data, oggi):
     """Il dispositivo segnala un aggiornamento che ha scaricato e verificato (ADR-0034)."""
     agg = data.get("aggiornamento")
@@ -918,6 +930,10 @@ def report(device, data, now=None):
     # Il PC si è spento ed è stato riacceso: lo spegnimento chiesto è fatto.
     if device.shutdown_at and now >= device.shutdown_at + timedelta(minutes=1):
         device.shutdown_at = None
+    # Aggiornamento già installato: non resta «disponibile» né «autorizzato» (ADR-0035, punto 7).
+    if device.update_available and not _piu_recente(device.update_available, device.app_version):
+        device.update_available = ""
+        device.update_authorized = ""
     _aggiornamento(device, data, oggi)
     device.save(
         update_fields=[
