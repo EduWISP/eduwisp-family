@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
-from eduwisp_devices.secrets import check_secret, hash_secret, new_secret
+from eduwisp_users.secrets import check_secret, hash_secret, new_secret
 
 from .models import (
     ACCESSI_GIORNI,
