@@ -16,8 +16,8 @@ from django.db.models import Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from eduwisp_users.auth import AppTokenAuthentication, SolaLettura, is_read_only_account
 from eduwisp_users import due_passaggi
+from eduwisp_users.auth import AppTokenAuthentication, SolaLettura, is_read_only_account
 from rest_framework import authentication, exceptions, permissions
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response

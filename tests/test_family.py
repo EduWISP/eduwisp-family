@@ -9,8 +9,8 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.utils import timezone
-from eduwisp_users.models import AppToken
 from eduwisp_users import due_passaggi, totp
+from eduwisp_users.models import AppToken
 from rest_framework.test import APIClient
 
 from eduwisp_family import services
