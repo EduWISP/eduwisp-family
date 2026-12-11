@@ -342,10 +342,16 @@ def test_sola_lettura_per_la_demo(famiglia):
     assert api_demo.post(P + "inviti/accetta", {"codice": "X"}, format="json").status_code == 403
 
 
-def test_nessun_dato_nell_amministrazione():
-    """La scuola (anche chi amministra la piattaforma) non vede figli, telefoni e posizioni."""
+def test_dati_famiglia_separati_dalla_scuola():
+    """La scuola non vede i dati dei minori: stanno sul sito famiglia, non su quello scuola
+    (ADR-0024). L'accesso al sito famiglia è poi governato dal ruolo di chi entra."""
     from django.contrib import admin
+    from eduwisp_users.admin_sites import family_admin, school_admin
 
+    fam = [m for m in family_admin._registry if m._meta.app_label == "eduwisp_family"]
+    assert fam, "i modelli famiglia devono stare sul sito famiglia"
+    assert not [m for m in school_admin._registry if m._meta.app_label == "eduwisp_family"]
+    # Nemmeno sul sito di default, che non montiamo.
     assert not [m for m in admin.site._registry if m._meta.app_label == "eduwisp_family"]
 
 
