@@ -4,12 +4,19 @@
 
 from django.urls import path
 
-from . import views
+from . import registrazione_web, views
 
 app_name = "eduwisp_family"
 P = "api/family/v1/"
 
 urlpatterns = [
+    # Registrazione dei genitori dal sito (ADR-0038): spenta se l'istanza non la abilita.
+    path("registrati/", registrazione_web.registrati, name="registrati"),
+    path(
+        "registrati/conferma/<str:token>/",
+        registrazione_web.conferma,
+        name="registrati_conferma",
+    ),
     # Telefono del figlio
     path(P + "telefono/collega", views.Collega.as_view(), name="collega"),
     path(P + "telefono/regole", views.Regole.as_view(), name="regole"),

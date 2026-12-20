@@ -492,3 +492,49 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} — {self.child}"
+
+
+class GuardianSignup(models.Model):
+    """Registrazione di un genitore dal sito (ADR-0038): l'account nasce **spento**.
+
+    Si accende solo dopo due passi: il genitore conferma l'indirizzo email con il link
+    ricevuto (token monouso, salvato solo come hash) e un amministratore dell'istanza
+    approva la richiesta. Nessun legame con la scuola: il genitore poi crea i propri figli
+    dall'app.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_signup"
+    )
+    token_hash = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    created_at = models.DateTimeField("richiesta il", auto_now_add=True)
+    expires_at = models.DateTimeField("il link scade il")
+    adult_declared_at = models.DateTimeField(
+        "dichiarazione di maggiore età e responsabilità genitoriale il"
+    )
+    email_verified_at = models.DateTimeField("email confermata il", null=True, blank=True)
+    approved_at = models.DateTimeField("approvata il", null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="approvata da",
+    )
+
+    class Meta:
+        verbose_name = "registrazione di un genitore"
+        verbose_name_plural = "registrazioni dei genitori"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Registrazione di {self.user.email}"
+
+    @property
+    def stato(self):
+        if self.approved_at:
+            return "approvata"
+        if self.email_verified_at:
+            return "da approvare"
+        return "email da confermare"

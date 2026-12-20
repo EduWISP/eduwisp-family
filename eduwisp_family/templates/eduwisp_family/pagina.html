@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}{% endblock %} · EduWISP Famiglia</title>
+<style>
+  :root { color-scheme: light dark; --accento: #1f6f5c; --errore: #b3261e; }
+  body { font: 17px/1.5 system-ui, sans-serif; margin: 0; padding: 1.5rem 1rem; }
+  main { max-width: 32rem; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+  .avviso { background: #fff4ce; color: #3d3100; padding: .6rem .8rem; border-radius: 6px; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input[type=text], input[type=email], input[type=password] {
+    width: 100%; box-sizing: border-box; font: inherit; padding: .55rem; margin-top: .25rem;
+    border: 1px solid #888; border-radius: 6px; }
+  .scelta { display: flex; gap: .6rem; align-items: flex-start; font-weight: normal; }
+  .scelta input { margin-top: .35rem; transform: scale(1.3); }
+  button { margin-top: 1.5rem; font: inherit; font-weight: 600; padding: .7rem 1.4rem;
+    border: 0; border-radius: 6px; background: var(--accento); color: #fff; cursor: pointer; }
+  .errore { color: var(--errore); margin: .25rem 0 0; }
+  .esca { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  .link { word-break: break-all; background: rgba(127,127,127,.15); padding: .6rem;
+    border-radius: 6px; }
+  .nota { font-size: .92rem; opacity: .85; }
+</style>
+</head>
+<body>
+<main>
+{% if eduwisp_environment_notice %}<p class="avviso" role="note">{{ eduwisp_environment_notice }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>
