@@ -3,19 +3,27 @@
 
 Il modulo famiglia fa parte del progetto scuola e può girare sullo stesso server e sullo
 stesso database della scuola. La separazione «la scuola non vede il GPS» non è di deployment
-ma di **accesso ai dati**, ed è imposta da due controlli che questi test bloccano contro ogni
-regressione:
+ma di **accesso ai dati**. Dal 2026-12-11 l'amministrazione è divisa in due siti (ADR-0031):
+``/school`` e ``/family``. Questi test bloccano ogni regressione su quattro garanzie:
 
-1. nessun modello del controllo familiare è registrato nell'amministrazione di Django, così
-   nemmeno chi amministra la piattaforma può vedere figli, telefoni o posizioni da lì;
-2. l'accesso all'API è filtrato per familiare: nessun ruolo della scuola — neppure un
-   superuser — vede un figlio di cui non è familiare, né la sua posizione.
+1. nessun modello del controllo familiare è nell'amministrazione scuola (né in quella
+   predefinita di Django): stanno solo in ``/family``;
+2. chi amministra la scuola senza essere superuser non entra in ``/family``;
+3. anche dove si entra in ``/family``, posizioni e luoghi sono cifrati: il pannello non
+   mostra mai coordinate in chiaro;
+4. l'API è filtrata per familiare: nessun ruolo della scuola — neppure un superuser — vede
+   un figlio di cui non è familiare, né la sua posizione.
 """
+
+from datetime import UTC, datetime
 
 import pytest
 from django.contrib import admin
+from django.contrib.auth import get_user_model
 from eduwisp_api.models import AppToken
 from eduwisp_users import due_passaggi, totp
+from eduwisp_users.admin_sites import family_admin, school_admin
+from eduwisp_users.models import Membership, Organization, Role
 from rest_framework.test import APIClient
 
 from eduwisp_family import models as fam
@@ -44,30 +52,67 @@ def api_per(user):
     return api
 
 
-def test_nessun_modello_famiglia_nell_admin():
-    """Nessun modello di eduwisp_family deve comparire nell'admin di Django (ADR-0024)."""
-    registrati = {m._meta.label for m in admin.site._registry}
-    famiglia = {
-        m._meta.label for m in admin.site._registry if m._meta.app_label == "eduwisp_family"
-    }
-    assert famiglia == set(), (
-        "Modelli del controllo familiare esposti nell'admin: "
-        f"{sorted(famiglia)}. Contro ADR-0024: la scuola/piattaforma non deve vederli."
-    )
-    # Difesa esplicita sui modelli sensibili, anche se rinominati in futuro.
-    for modello in (fam.Child, fam.FamilyDevice, fam.LastLocation, fam.Place):
-        assert modello not in admin.site._registry, (
-            f"{modello.__name__} non deve essere nell'admin."
+# Coordinate riconoscibili: se comparissero in una pagina, sarebbero in chiaro.
+LAT, LON = 45.4642123, 9.1900456
+
+
+def test_nessun_modello_famiglia_nell_admin_scuola():
+    """I modelli di eduwisp_family stanno solo nel sito /family (ADR-0024, ADR-0031)."""
+    for sito in (admin.site, school_admin):
+        famiglia = sorted(
+            m._meta.label for m in sito._registry if m._meta.app_label == "eduwisp_family"
         )
-    assert registrati, "La verifica è utile solo se l'admin registra qualcosa."
+        assert famiglia == [], f"Modelli del controllo familiare esposti in {sito.name}: {famiglia}"
+        # Difesa esplicita sui modelli sensibili, anche se rinominati in futuro.
+        for modello in (fam.Child, fam.FamilyDevice, fam.LastLocation, fam.Place):
+            assert modello not in sito._registry, f"{modello.__name__} non va in {sito.name}"
+    assert school_admin._registry, "La verifica è utile solo se l'admin scuola registra qualcosa."
+    assert fam.Child in family_admin._registry
+
+
+@pytest.mark.parametrize("ruolo", [Role.SCHOOL_ADMIN, Role.IT_ADMIN])
+def test_amministratore_scuola_non_entra_in_family(client, ruolo):
+    """Chi amministra la scuola senza essere superuser entra in /school ma non in /family."""
+    istituto = Organization.objects.create(name="Istituto di prova", slug="istituto-prova")
+    utente = get_user_model().objects.create_user("dirigente", is_staff=True)
+    Membership.objects.create(user=utente, organization=istituto, role=ruolo)
+    client.force_login(utente)
+
+    assert client.get("/school/").status_code == 200
+    percorsi = ("/family/", "/family/eduwisp_family/lastlocation/", "/family/eduwisp_family/child/")
+    for percorso in percorsi:
+        r = client.get(percorso)
+        assert r.status_code == 302 and "/login/" in r["Location"], percorso
+
+
+def test_pannello_famiglia_non_mostra_coordinate(client, famiglia):
+    """Posizioni e luoghi sono cifrati: anche il superuser in /family non vede coordinate."""
+    _, device = telefono(famiglia["api"], famiglia["figlio"])
+    pos = fam.LastLocation.scrivi(device, LAT, LON, 12, datetime.now(UTC))
+    luogo = fam.Place(child_id=famiglia["figlio"])
+    luogo.scrivi({"nome": "casa", "lat": LAT, "lon": LON, "raggio": 100})
+    luogo.save()
+    assert pos.leggi()["lat"] == LAT  # la posizione c'è davvero, solo cifrata
+
+    client.force_login(get_user_model().objects.create_superuser("gestore", "g@example.org", "x"))
+    pagine = [
+        "/family/eduwisp_family/lastlocation/",
+        f"/family/eduwisp_family/lastlocation/{pos.pk}/change/",
+        "/family/eduwisp_family/place/",
+        f"/family/eduwisp_family/place/{luogo.pk}/change/",
+    ]
+    for pagina in pagine:
+        r = client.get(pagina)
+        assert r.status_code == 200, pagina
+        testo = r.content.decode()
+        for valore in (str(LAT), str(LON), "45.464", "9.190"):
+            assert valore not in testo, f"Coordinate in chiaro in {pagina}"
 
 
 def test_superuser_scuola_non_vede_figli_altrui(famiglia):
     """Un superuser (ruolo scuola/piattaforma) che non è familiare non vede alcun figlio."""
     tel, device = telefono(famiglia["api"], famiglia["figlio"])
     f = famiglia["figlio"]
-
-    from django.contrib.auth import get_user_model
 
     staff = get_user_model().objects.create_superuser("preside", "preside@scuola.example", "x")
     api_staff = api_per(staff)
@@ -90,6 +135,6 @@ def test_posizione_solo_al_familiare(famiglia):
     # ...un estraneo no.
     assert api_altro.post(f"{P}telefoni/{device.pk}/segui").status_code == 404
     # La posizione è cifrata a riposo (ADR-0025): il campo salvato non è leggibile in chiaro.
-    pos = fam.LastLocation.objects.filter(device=device).first()
-    if pos is not None:
-        assert "lat" not in pos.data_encrypted and "lon" not in pos.data_encrypted
+    pos = fam.LastLocation.scrivi(device, LAT, LON, 12, datetime.now(UTC))
+    for valore in ("lat", "lon", str(LAT), str(LON)):
+        assert valore not in pos.data_encrypted
