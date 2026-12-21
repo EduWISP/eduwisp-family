@@ -1,0 +1,24 @@
+{% extends "eduwisp_family/pagina.html" %}
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% block title %}Registrati{% endblock %}
+{% block content %}
+<h1>Registrati come genitore</h1>
+<p>Con l'account potrai usare l'app EduWISP Famiglia per seguire i tuoi figli. Dopo la registrazione ti mandiamo un'email per confermare l'indirizzo; poi un amministratore approva la richiesta.</p>
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% for e in form.non_field_errors %}<p class="errore" role="alert">{{ e }}</p>{% endfor %}
+  {% for campo in form %}
+    {% if campo.name == "sito_web" %}
+      <div class="esca" aria-hidden="true">{{ campo.label_tag }} <input type="text" name="sito_web" id="id_sito_web" tabindex="-1" autocomplete="off"></div>
+    {% elif campo.name == "dichiarazione" %}
+      <label class="scelta" for="{{ campo.id_for_label }}">{{ campo }} <span>{{ campo.label }}</span></label>
+      {% for e in campo.errors %}<p class="errore" role="alert">Serve questa dichiarazione per registrarti.</p>{% endfor %}
+    {% else %}
+      <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}
+      {% for e in campo.errors %}<p class="errore" role="alert">{{ e }}</p>{% endfor %}
+    {% endif %}
+  {% endfor %}
+  <button type="submit">Registrati</button>
+</form>
+<p class="nota">Ci servono solo nome ed email. Se la conferma non arriva entro 48 ore, la richiesta si cancella da sola.</p>
+{% endblock %}

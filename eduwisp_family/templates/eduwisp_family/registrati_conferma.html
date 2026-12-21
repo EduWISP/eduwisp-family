@@ -1,0 +1,19 @@
+{% extends "eduwisp_family/pagina.html" %}
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% block title %}Conferma l'indirizzo{% endblock %}
+{% block content %}
+{% if non_valido %}
+<h1>Link non valido</h1>
+<p>Il link è scaduto o è già stato usato. Se non hai ancora confermato, registrati di nuovo.</p>
+{% elif confermata %}
+<h1>Indirizzo confermato</h1>
+<p>Grazie. Ora un amministratore deve approvare la registrazione: quando succede ricevi un'email e puoi accedere dall'app EduWISP Famiglia.</p>
+{% else %}
+<h1>Conferma l'indirizzo</h1>
+<form method="post">
+  {% csrf_token %}
+  <p>Premi il pulsante per confermare il tuo indirizzo email.</p>
+  <button type="submit">Confermo</button>
+</form>
+{% endif %}
+{% endblock %}

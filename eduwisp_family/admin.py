@@ -16,12 +16,12 @@ l'app, e una gestione web amichevole per i genitori sarà un portale dedicato, n
 console tecnica.
 """
 
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
 from eduwisp_users.admin_sites import family_admin
 
-from . import models
+from . import models, registrazione
 
 
 class SolaLettura(admin.ModelAdmin):
@@ -81,3 +81,66 @@ for _modello in (
 # Il modello utente, ri-registrato sul sito famiglia: serve all'autocomplete dei familiari
 # e alla gestione degli account dei genitori (reset password) da parte del superuser.
 family_admin.register(get_user_model(), UserAdmin)
+
+
+@admin.register(models.GuardianSignup, site=family_admin)
+class GuardianSignupAdmin(admin.ModelAdmin):
+    """Registrazioni dei genitori dal sito (ADR-0038): si approvano o si rifiutano da qui."""
+
+    list_display = ["email", "nome", "stato", "created_at", "email_verified_at", "approved_at"]
+    list_filter = [
+        ("email_verified_at", admin.EmptyFieldListFilter),
+        ("approved_at", admin.EmptyFieldListFilter),
+    ]
+    search_fields = ["user__email", "user__first_name"]
+    actions = ["approva", "rifiuta"]
+    fields = [
+        "email",
+        "nome",
+        "stato",
+        "created_at",
+        "adult_declared_at",
+        "email_verified_at",
+        "approved_at",
+        "approved_by",
+    ]
+    readonly_fields = fields
+
+    @admin.display(description="email")
+    def email(self, obj):
+        return obj.user.email
+
+    @admin.display(description="nome")
+    def nome(self, obj):
+        return obj.user.first_name
+
+    @admin.display(description="stato")
+    def stato(self, obj):
+        return obj.stato
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        # Si usa «Rifiuta», che cancella anche l'utente mai attivato.
+        return False
+
+    @admin.action(description="Approva le registrazioni selezionate (accende gli account)")
+    def approva(self, request, queryset):
+        fatte = sum(registrazione.approva(r, request.user) for r in queryset.select_related("user"))
+        saltate = queryset.count() - fatte
+        self.message_user(request, f"Approvate: {fatte}.", messages.SUCCESS)
+        if saltate:
+            self.message_user(
+                request,
+                f"Saltate: {saltate} (email non ancora confermata o già approvate).",
+                messages.WARNING,
+            )
+
+    @admin.action(description="Rifiuta le registrazioni selezionate (le cancella)")
+    def rifiuta(self, request, queryset):
+        fatte = sum(registrazione.rifiuta(r) for r in list(queryset.select_related("user")))
+        self.message_user(request, f"Rifiutate e cancellate: {fatte}.", messages.SUCCESS)
