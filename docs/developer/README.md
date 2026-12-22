@@ -47,6 +47,8 @@ La posizione si invia solo se `posizione` è vero: sul server resta soltanto l'u
 
 Token dell'app EduWISP Famiglia (`eduwisp-api`); l'account in sola lettura della demo non può modificare. Serve la **verifica in due passaggi** attiva (ADR-0025): senza, la risposta è 403 con `codice: totp_richiesto` (esclusi gli account in sola lettura degli ambienti di prova). La scheda del figlio riporta `accessi_posizione` (chi ha visto la posizione e quando, ultime 20 righe).
 
+`GET app-figlio` (ADR-0039): `disponibile`; se vero anche `componente`, `download_url` e `signature_checksum` per il QR della prima accensione, che rende l'app del figlio device owner. Si configura con `EDUWISP_FAMILY_CHILD_APP = {"download_url": "https://…/eduwisp-controllo-familiare.apk", "signature_checksum": "<SHA-256 del certificato in base64url>"}`.
+
 La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_CIPHER_KEYS` di eduwisp-users).
 
 | Metodo e percorso | Uso |
