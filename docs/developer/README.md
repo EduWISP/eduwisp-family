@@ -9,7 +9,9 @@ INSTALLED_APPS += ["rest_framework", "eduwisp_api", "eduwisp_family"]
 urlpatterns += [path("", include("eduwisp_family.urls"))]
 ```
 
-Comando periodico, ogni 10 minuti circa: `python manage.py family_controlli` (avvisi per i telefoni che non comunicano da 30 minuti, cancellazione dell'uso più vecchio di 30 giorni e dei codici scaduti).
+Comando periodico, ogni 10 minuti circa: `python manage.py family_controlli` (avvisi per i telefoni che non comunicano da 30 minuti, cancellazione dell'uso più vecchio di 30 giorni, dei tentativi bloccati del filtro web e dei codici scaduti; avviso quando il figlio cambia fascia d'età e riepilogo giornaliero dei siti bloccati).
+
+Filtro web (ADR-0042), una volta alla settimana: `python manage.py family_liste_web` scarica le liste UT1 (CC BY-SA 4.0, circa 100 MB) e prepara i filtri in `EDUWISP_FAMILY_WEB_LISTS_DIR` (predefinita `/var/lib/eduwisp/liste-web`); `--archivio` usa un `blacklists.tar.gz` già scaricato. La fonte si cambia con `EDUWISP_FAMILY_WEB_LISTS_URL` (solo `https://`).
 
 ## API `/api/family/v1/`
 
@@ -28,12 +30,18 @@ Credenziale `Authorization: Bearer <telefono>.<segreto>`, ottenuta con il codice
 | `POST telefono/tempo-extra` | `minuti` (1–240), `nota`; `pacchetto` e `nome` per una sola app | 201 |
 | `POST telefono/rimozione` | — | regole; avviso ai familiari |
 | `POST telefono/consenso-posizione` | `consenso` | solo dai 18 anni, altrimenti 403 |
+| `GET telefono/filtro-web/liste/<categoria>` | `If-None-Match` facoltativo | filtro di Bloom della categoria (`application/octet-stream`, `ETag` = versione), 304 se invariato, 404 se non c'è |
+| `POST telefono/filtro-web/bloccato` | `sito` (solo il nome), `categoria` (una di `filtro_web.categorie`, `doh` o `genitore`) | 201: `avviso` (vero se è partito l'avviso: al massimo uno all'ora per sito) |
+| `POST telefono/filtro-web/richiesta` | `sito`, `nota` | 201; il familiare decide |
+| `POST telefono/filtro-web/da-adulto` | `resta` | solo dai 18 anni: tiene il filtro (adulti, azzardo), altrimenti 403 |
 
 Regole: `versione`, `figlio`, `familiari`, `limite_giornaliero`, `tempo_extra_oggi`, `notte_dalle`, `notte_fino`, `app_bloccate`, `solo_scelte`, `app_scelte`, `limiti_app`, `sempre_consentite`, `pausa_fino`, `posizione` (se inviarla), `maggiorenne`, `consenso_posizione`, `rimozione_consentita`, `giorno`, `tempo_extra_app`, `limite_dispositivo`, `uso_altri`.
 
 `uso_altri` sono i secondi di oggi sugli altri dispositivi del figlio: il limite giornaliero vale sul totale. `tempo_extra_app` è `{app: [{"da": secondi, "minuti": n}]}`: quei minuti partono da `da` secondi di uso, valgono anche a tempo finito e non contano nel totale e aprono a tempo anche un'app bloccata; notte e pausa restano. Extra e uso valgono solo per `giorno`.
 
 La posizione si invia solo se `posizione` è vero: sul server resta soltanto l'ultima.
+
+`filtro_web` (ADR-0042): `attivo`, `fascia` (`fino_13`, `14_15`, `16_17`, `adulto`), `categorie` bloccate e `nomi_categorie`, `consentiti` e `bloccati` (nomi di sito: valgono anche per i sottodomini; `consentiti` vince sulle liste, `bloccati` blocca con categoria `genitore`), `liste` (`{categoria: {versione, bit, funzioni, nomi, byte}}`, compreso `doh`), `ricerca_sicura` (`[{nomi, verso}]`: rispondere con l'indirizzo di `verso`), `doh_spento` (nomi a cui rispondere «inesistente»). Il dispositivo controlla il nome e i domini da cui dipende; il formato del filtro di Bloom è descritto in `eduwisp_family/filtro_web.py` e il test `test_bloom_senza_falsi_negativi_e_formato_fisso` ha un vettore di prova. La protezione `web_filter` dice se il filtro è acceso.
 
 ### Familiari
 
@@ -53,6 +61,8 @@ La posizione si salva cifrata (`LastLocation.scrivi` / `leggi`, chiavi `EDUWISP_
 | `PUT figli/<id>/pin` (`impronta`: `v2:<giri>:<sale>:<hash>`) | PIN del genitore, mai in chiaro; i dispositivi lo ricevono in `pin` |
 | `POST figli/<id>/pausa` (`minuti`, 0 la toglie) | blocco temporaneo, al massimo 24 ore |
 | `POST figli/<id>/avvisi-letti` | segna gli avvisi come letti |
+| `GET figli/<id>/filtro-web` · `PUT` (`categorie`: `{categoria: vero per bloccarla}`, `consentiti`, `bloccati`: al massimo 500 siti) | filtro web: fascia, categorie (`bloccata`, `di_base`), siti, ultimi 50 tentativi, richieste; dai 18 anni `PUT` dà 400 |
+| `POST filtro-web/richieste/<id>` (`approva`) | decide una richiesta di aprire un sito; se approvata, il sito diventa consentito |
 | `POST figli/<id>/invito` | codice per l'altro genitore, valido 24 ore e una sola volta |
 | `POST inviti/accetta` (`codice`) | l'altro genitore segue il figlio; gli altri familiari ricevono l'avviso `guardian` |
 | `POST figli/<id>/esci` | il familiare smette di seguire il figlio; se era l'ultimo, figlio e dati si cancellano (`figlio_cancellato`) |
@@ -72,4 +82,4 @@ pytest -q
 
 ---
 
-🇬🇧 *Django app `eduwisp_family`, API under `/api/family/v1/`: `telefono/*` for the child's phone (credential from a one-time pairing code), the rest for family members with the EduWISP Family app token. Periodic command `family_controlli` (silent-phone alerts, purge of old usage and codes). Only the latest location is stored; usage is kept 30 days.*
+🇬🇧 *Django app `eduwisp_family`, API under `/api/family/v1/`: `telefono/*` for the child's phone (credential from a one-time pairing code), the rest for family members with the EduWISP Family app token. Periodic command `family_controlli` (silent-phone alerts, web-filter age-band alerts and daily summary, purge of old usage, codes and blocked-site attempts); `family_liste_web` downloads the UT1 lists and builds per-category Bloom filters (ADR-0042). Only the latest location is stored; usage is kept 30 days.*

@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Sum
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from eduwisp_users import due_passaggi
@@ -23,7 +23,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import indirizzi, services
+from . import filtro_web, indirizzi, services
 from .models import (
     Alert,
     AlertKind,
@@ -35,6 +35,7 @@ from .models import (
     Place,
     RequestStatus,
     UsageDay,
+    WebUnblockRequest,
 )
 
 
@@ -138,6 +139,43 @@ class ChiediRimozione(DeviceView):
 class ConsensoPosizione(DeviceView):
     def post(self, request):
         device = services.set_location_consent(request.auth, request.data.get("consenso") is True)
+        return Response(services.rules_for_device(device))
+
+
+class ListaWeb(DeviceView):
+    """Filtro di Bloom di una categoria (ADR-0042). Uguale per tutti: nessun dato del figlio."""
+
+    def get(self, request, categoria):
+        percorso = filtro_web.file_lista(categoria)
+        if percorso is None:
+            raise Http404
+        versione = filtro_web.indice()[categoria]["versione"]
+        if request.headers.get("If-None-Match") == f'"{versione}"':
+            return Response(status=304)
+        risposta = FileResponse(percorso.open("rb"), content_type="application/octet-stream")
+        risposta["ETag"] = f'"{versione}"'
+        return risposta
+
+
+class SitoBloccato(DeviceView):
+    def post(self, request):
+        avviso = services.record_web_attempt(
+            request.auth, request.data.get("sito"), request.data.get("categoria")
+        )
+        return Response({"avviso": avviso}, status=201)
+
+
+class ChiediSito(DeviceView):
+    def post(self, request):
+        r = services.request_web_unblock(
+            request.auth, request.data.get("sito"), request.data.get("nota", "")
+        )
+        return Response({"richiesta": r.pk, "stato": r.status}, status=201)
+
+
+class FiltroDaAdulto(DeviceView):
+    def post(self, request):
+        device = services.set_web_adult(request.auth, request.data.get("resta") is True)
         return Response(services.rules_for_device(device))
 
 
@@ -325,6 +363,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
                 for v in child.location_views.all()[:20]
             ],
             "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
+            "filtro_web": services.web_for_parent(child, now),
             # Il ruolo di chi guarda: si sceglie una volta e vale per tutti i suoi figli.
             "mio_ruolo": child.guardians.filter(user=chi).values_list("role", flat=True).first()
             or "",
@@ -548,3 +587,23 @@ class AvvisiLetti(ParentView):
         child = self.child(pk)
         n = Alert.objects.filter(child=child, read_at__isnull=True).update(read_at=timezone.now())
         return Response({"letti": n})
+
+
+class FiltroWeb(ParentView):
+    def get(self, request, pk):
+        return Response(services.web_for_parent(self.child(pk)))
+
+    def put(self, request, pk):
+        child = self.child(pk)
+        services.set_web(child, request.data)
+        child.rules.refresh_from_db()
+        return Response(services.web_for_parent(child))
+
+
+class DecidiSito(ParentView):
+    def post(self, request, pk):
+        richiesta = get_object_or_404(
+            WebUnblockRequest, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.decide_web_request(request.user, richiesta, request.data.get("approva") is True)
+        return Response({"stato": richiesta.status})

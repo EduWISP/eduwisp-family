@@ -25,6 +25,14 @@ urlpatterns = [
     path(P + "telefono/tempo-extra", views.TempoExtra.as_view(), name="tempo_extra"),
     path(P + "telefono/rimozione", views.ChiediRimozione.as_view(), name="rimozione"),
     path(P + "telefono/consenso-posizione", views.ConsensoPosizione.as_view(), name="consenso"),
+    path(
+        P + "telefono/filtro-web/liste/<slug:categoria>",
+        views.ListaWeb.as_view(),
+        name="lista_web",
+    ),
+    path(P + "telefono/filtro-web/bloccato", views.SitoBloccato.as_view(), name="sito_bloccato"),
+    path(P + "telefono/filtro-web/richiesta", views.ChiediSito.as_view(), name="chiedi_sito"),
+    path(P + "telefono/filtro-web/da-adulto", views.FiltroDaAdulto.as_view(), name="web_adulto"),
     # Familiari
     path(P + "figli", views.Figli.as_view(), name="figli"),
     path(P + "figli/<int:pk>", views.Figlio.as_view(), name="figlio"),
@@ -38,6 +46,8 @@ urlpatterns = [
     path(P + "figli/<int:pk>/app-nuova", views.NuovaApp.as_view(), name="app_nuova"),
     path(P + "figli/<int:pk>/pin", views.Pin.as_view(), name="pin"),
     path(P + "figli/<int:pk>/pausa", views.Pausa.as_view(), name="pausa"),
+    path(P + "figli/<int:pk>/filtro-web", views.FiltroWeb.as_view(), name="filtro_web"),
+    path(P + "filtro-web/richieste/<int:pk>", views.DecidiSito.as_view(), name="decidi_sito"),
     path(
         P + "figli/<int:pk>/tempo-extra",
         views.ConcediTempoExtra.as_view(),

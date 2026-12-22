@@ -12,9 +12,11 @@ from django.db.models import F, Sum
 from django.utils import timezone
 from eduwisp_users.secrets import check_secret, hash_secret, new_secret
 
+from . import filtro_web
 from .models import (
     ACCESSI_GIORNI,
     USO_GIORNI,
+    WEB_GIORNI,
     Alert,
     AlertKind,
     CallsState,
@@ -33,6 +35,8 @@ from .models import (
     RequestStatus,
     Rules,
     UsageDay,
+    WebAttempt,
+    WebUnblockRequest,
 )
 
 CODICE_ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # senza 0/O, 1/I
@@ -57,6 +61,8 @@ PROTEZIONI = (
     "agent",
     # Windows: chi usa il PC non è amministratore (un amministratore può aggirare il controllo).
     "standard_account",
+    # Filtro web (ADR-0042): la VPN locale che filtra i nomi dei siti.
+    "web_filter",
 )
 """Protezioni che l'app del figlio segnala: se una si spegne, avviso ai familiari."""
 
@@ -737,6 +743,7 @@ def rules_for_device(device, now=None):
         "aggiornamento_autorizzato": device.update_authorized,
         # Solo computer: ora in cui spegnersi (avvisando prima chi lo usa); null = niente.
         "spegni_alle": device.shutdown_at.isoformat() if device.shutdown_at else None,
+        "filtro_web": web_for_device(child, now),
     }
 
 
@@ -1046,7 +1053,10 @@ def purge(now=None):
     b = PairingCode.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
     c = GuardianInvite.objects.filter(expires_at__lt=now - timedelta(days=1)).delete()[0]
     d = LocationView.objects.filter(viewed_at__lt=now - timedelta(days=ACCESSI_GIORNI)).delete()[0]
-    return a + b + c + d
+    scadenza = now - timedelta(days=WEB_GIORNI)
+    e = WebAttempt.objects.filter(at__lt=scadenza).delete()[0]
+    f = WebUnblockRequest.objects.filter(created_at__lt=scadenza).delete()[0]
+    return a + b + c + d + e + f
 
 
 ACCESSO_INTERVALLO = timedelta(minutes=10)
@@ -1063,3 +1073,251 @@ def record_location_view(user, child, now=None):
     LocationView.objects.create(
         child=child, user=user, viewer_name=_nome_familiare(user, child)[:150], viewed_at=now
     )
+
+
+# --- Filtri web per età (ADR-0042) ----------------------------------------------------
+
+WEB_AVVISO_OGNI = timedelta(hours=1)
+WEB_TENTATIVI_GIORNO = 300
+WEB_RICHIESTE_MASSIMO = 10
+
+
+def web_blocked_categories(child, today):
+    """(fascia, categorie bloccate) per il figlio oggi."""
+    r = child.rules
+    web = r.web
+    fascia = filtro_web.fascia(child.birth_date, today)
+    if fascia == "adulto":
+        # Da maggiorenne decide il ragazzo: il genitore non cambia più le categorie.
+        return fascia, list(filtro_web.RESTA_DA_ADULTO) if web["resta_da_adulto"] else []
+    base = set(filtro_web.FASCE[fascia])
+    for categoria, bloccata in web["categorie"].items():
+        if categoria in filtro_web.CATEGORIE:
+            (base.add if bloccata else base.discard)(categoria)
+    return fascia, [c for c in filtro_web.CATEGORIE if c in base]
+
+
+def web_for_device(child, now=None):
+    """Quello che il dispositivo applica: niente navigazione torna indietro al server."""
+    now = now or timezone.now()
+    oggi = timezone.localdate(now)
+    fascia, bloccate = web_blocked_categories(child, oggi)
+    web = child.rules.web
+    minorenne = fascia != "adulto"
+    attivo = minorenne or bool(bloccate)
+    liste = filtro_web.indice()
+    categorie_liste = [*bloccate, filtro_web.DOH] if attivo else []
+    return {
+        "attivo": attivo,
+        "fascia": fascia,
+        "categorie": bloccate,
+        "nomi_categorie": {c: filtro_web.CATEGORIE[c][0] for c in bloccate},
+        # Le eccezioni del genitore valgono solo per i minorenni.
+        "consentiti": web["consentiti"] if minorenne else [],
+        "bloccati": web["bloccati"] if minorenne else [],
+        "liste": {c: liste[c] for c in categorie_liste if c in liste},
+        "ricerca_sicura": filtro_web.RICERCA_SICURA if minorenne else [],
+        "doh_spento": filtro_web.DOH_SPENTO if attivo else [],
+    }
+
+
+def _siti(valore, campo):
+    if not isinstance(valore, list) or len(valore) > filtro_web.SITI_MASSIMO:
+        raise ValidationError(f"{campo}: elenco di al più {filtro_web.SITI_MASSIMO} siti.")
+    siti = []
+    for v in valore:
+        try:
+            nome = filtro_web.nome_sito(v)
+        except ValueError:
+            raise ValidationError(f"{campo}: «{str(v)[:60]}» non è un nome di sito.") from None
+        if nome not in siti:
+            siti.append(nome)
+    return siti
+
+
+def set_web(child, data):
+    """Il genitore cambia categorie e siti. Solo i campi presenti in [data]."""
+    r = Rules.objects.select_for_update().get(child=child)
+    if filtro_web.fascia(child.birth_date, timezone.localdate()) == "adulto":
+        raise ValidationError("Da maggiorenne il filtro web lo decide il ragazzo.")
+    web = r.web
+    if "categorie" in data:
+        categorie = data["categorie"]
+        if not isinstance(categorie, dict) or any(
+            c not in filtro_web.CATEGORIE or not isinstance(v, bool) for c, v in categorie.items()
+        ):
+            raise ValidationError("Categorie: {categoria: vero per bloccarla, falso per aprirla}.")
+        web["categorie"] = categorie
+    if "consentiti" in data:
+        web["consentiti"] = _siti(data["consentiti"], "Siti consentiti")
+    if "bloccati" in data:
+        web["bloccati"] = _siti(data["bloccati"], "Siti bloccati")
+    doppi = set(web["consentiti"]) & set(web["bloccati"])
+    if doppi:
+        raise ValidationError(f"Un sito non può essere sia consentito sia bloccato: {min(doppi)}.")
+    r.web = web
+    r.version += 1
+    r.save(update_fields=["web_encrypted", "version", "updated_at"])
+    return r
+
+
+def set_web_adult(device, resta, now=None):
+    """Da maggiorenne il ragazzo sceglie se tenere il filtro (solo adulti e azzardo)."""
+    now = now or timezone.now()
+    child = device.child
+    if filtro_web.fascia(child.birth_date, timezone.localdate(now)) != "adulto":
+        raise PermissionDenied("Fino a 18 anni il filtro web lo decidono i familiari.")
+    r = Rules.objects.select_for_update().get(child=child)
+    web = r.web
+    web["resta_da_adulto"] = bool(resta)
+    r.web = web
+    r.version += 1
+    r.save(update_fields=["web_encrypted", "version", "updated_at"])
+    return device
+
+
+def record_web_attempt(device, sito, categoria, now=None):
+    """Il dispositivo segnala un sito bloccato: si salva (cifrato) e si avvisa al massimo una
+    volta all'ora per lo stesso sito. Restituisce True se è partito un avviso."""
+    now = now or timezone.now()
+    try:
+        sito = filtro_web.nome_sito(sito)
+    except ValueError:
+        raise ValidationError("sito: nome non valido.") from None
+    if categoria not in (*filtro_web.CATEGORIE, filtro_web.DOH, "genitore"):
+        raise ValidationError("categoria: non valida.")
+    child = device.child
+    if child.is_adult(timezone.localdate(now)):
+        return False  # da maggiorenne il filtro è suo: niente al genitore
+    oggi = WebAttempt.objects.filter(child=child, at__gte=now - timedelta(days=1))
+    if oggi.count() >= WEB_TENTATIVI_GIORNO:
+        return False
+    recenti = [a.leggi()["sito"] for a in oggi.filter(at__gte=now - WEB_AVVISO_OGNI)]
+    tentativo = WebAttempt(child=child, device=device, at=now)
+    tentativo.scrivi({"sito": sito, "categoria": categoria})
+    tentativo.save()
+    if sito in recenti:
+        return False
+    nome = filtro_web.CATEGORIE.get(categoria, ("",))[0] or (
+        "DNS cifrato" if categoria == filtro_web.DOH else "bloccato da un familiare"
+    )
+    # Nell'avviso solo la categoria: il sito sta, cifrato, nell'elenco dei tentativi.
+    _alert(device, AlertKind.SITO_BLOCCATO, nome)
+    return True
+
+
+def request_web_unblock(device, sito, nota=""):
+    try:
+        sito = filtro_web.nome_sito(sito)
+    except ValueError:
+        raise ValidationError("sito: nome non valido.") from None
+    child = device.child
+    in_attesa = WebUnblockRequest.objects.filter(child=child, status=RequestStatus.IN_ATTESA)
+    if in_attesa.count() >= WEB_RICHIESTE_MASSIMO or any(
+        r.leggi()["sito"] == sito for r in in_attesa
+    ):
+        raise ValidationError("C'è già una richiesta in attesa.")
+    r = WebUnblockRequest(child=child, device=device)
+    r.scrivi({"sito": sito, "nota": str(nota or "")[:200]})
+    r.save()
+    _alert(device, AlertKind.SITO_RICHIESTA)
+    return r
+
+
+def decide_web_request(user, richiesta, approve, now=None):
+    """Vale la prima decisione. Se approvata, il sito diventa consentito."""
+    now = now or timezone.now()
+    r = Rules.objects.select_for_update().get(child_id=richiesta.child_id)
+    richiesta.refresh_from_db()
+    if richiesta.status != RequestStatus.IN_ATTESA:
+        raise ValidationError("La richiesta è già stata decisa.")
+    child_for(user, richiesta.child_id)
+    richiesta.status = RequestStatus.APPROVATA if approve else RequestStatus.RESPINTA
+    richiesta.decided_by = user
+    richiesta.decided_at = now
+    richiesta.save(update_fields=["status", "decided_by", "decided_at"])
+    if approve:
+        web = r.web
+        sito = richiesta.leggi()["sito"]
+        web["bloccati"] = [s for s in web["bloccati"] if s != sito]
+        if sito not in web["consentiti"]:
+            if len(web["consentiti"]) >= filtro_web.SITI_MASSIMO:
+                raise ValidationError("Troppi siti consentiti: togline qualcuno.")
+            web["consentiti"].append(sito)
+        r.web = web
+        r.version += 1
+        r.save(update_fields=["web_encrypted", "version", "updated_at"])
+    return richiesta
+
+
+def web_for_parent(child, now=None):
+    """Scheda del filtro web per i familiari."""
+    now = now or timezone.now()
+    oggi = timezone.localdate(now)
+    fascia, bloccate = web_blocked_categories(child, oggi)
+    web = child.rules.web
+    base = set(filtro_web.FASCE[fascia])
+    tentativi = [
+        {"sito": d["sito"], "categoria": d["categoria"], "il": a.at.isoformat()}
+        for a in child.web_attempts.all()[:50]
+        for d in [a.leggi()]
+    ]
+    return {
+        "attivo": fascia != "adulto" or bool(bloccate),
+        "fascia": fascia,
+        "nome_fascia": filtro_web.NOMI_FASCE[fascia],
+        "data_nascita_mancante": child.birth_date is None,
+        "modificabile": fascia != "adulto",
+        "categorie": [
+            {"chiave": c, "nome": nome, "bloccata": c in bloccate, "di_base": c in base}
+            for c, (nome, _) in filtro_web.CATEGORIE.items()
+        ],
+        "consentiti": web["consentiti"],
+        "bloccati": web["bloccati"],
+        "liste_pronte": bool(filtro_web.indice()),
+        "tentativi": tentativi,
+        "tentativi_oggi": child.web_attempts.filter(at__date=oggi).count(),
+        "richieste": [
+            {"id": r.pk, "stato": r.status, "il": r.created_at.isoformat()} | r.leggi()
+            for r in child.web_requests.all()[:20]
+        ],
+    }
+
+
+def check_web(now=None):
+    """Controlli giornalieri: cambio di fascia d'età e riepilogo dei siti bloccati di ieri."""
+    now = now or timezone.now()
+    oggi = timezone.localdate(now)
+    ieri = oggi - timedelta(days=1)
+    avvisi = 0
+    for child in Child.objects.select_related("rules"):
+        r = child.rules
+        fascia = filtro_web.fascia(child.birth_date, oggi)
+        if r.web_band != fascia:
+            if r.web_band:  # la prima volta si registra e basta
+                Alert.objects.create(
+                    child=child, kind=AlertKind.FASCIA_WEB, detail=filtro_web.NOMI_FASCE[fascia]
+                )
+                avvisi += 1
+            r.web_band = fascia
+            r.version += 1
+            r.save(update_fields=["web_band", "version"])
+        if Alert.objects.filter(
+            child=child, kind=AlertKind.RIEPILOGO_WEB, created_at__date=oggi
+        ).exists():
+            continue
+        per_categoria = {}
+        for a in child.web_attempts.filter(at__date=ieri):
+            c = a.leggi()["categoria"]
+            per_categoria[c] = per_categoria.get(c, 0) + 1
+        if per_categoria:
+            totale = sum(per_categoria.values())
+            dettaglio = ", ".join(
+                f"{filtro_web.CATEGORIE.get(c, (c,))[0]} {n}"
+                for c, n in sorted(per_categoria.items(), key=lambda x: -x[1])
+            )
+            Alert.objects.create(
+                child=child, kind=AlertKind.RIEPILOGO_WEB, detail=f"ieri {totale}: {dettaglio}"
+            )
+            avvisi += 1
+    return avvisi
