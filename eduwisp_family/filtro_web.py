@@ -86,9 +86,8 @@ DOH_SPENTO = ["use-application-dns.net"]
 
 FALSI_POSITIVI = 0.001
 SITI_MASSIMO = 500
-NOME = re.compile(
-    r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]"
-)
+# Un'etichetta del nome; il nome intero si controlla pezzo per pezzo, senza espressioni annidate.
+ETICHETTA = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
 def eta(birth_date, today):
@@ -114,7 +113,7 @@ def fascia(birth_date, today=None):
 
 def nome_sito(valore):
     """Nome di sito normalizzato (``Www.Esempio.IT.`` → ``www.esempio.it``) o ValueError."""
-    if not isinstance(valore, str):
+    if not isinstance(valore, str) or len(valore) > 2000:
         raise ValueError("sito non valido")
     v = valore.strip().lower()
     for prefisso in ("https://", "http://"):
@@ -125,7 +124,14 @@ def nome_sito(valore):
         v = v.encode("idna").decode("ascii")
     except UnicodeError:
         raise ValueError("sito non valido") from None
-    if not NOME.fullmatch(v):
+    etichette = v.split(".")
+    if (
+        len(v) > 253
+        or len(etichette) < 2
+        or not all(ETICHETTA.fullmatch(e) for e in etichette)
+        or not etichette[-1][0].isalpha()
+        or len(etichette[-1]) < 2
+    ):
         raise ValueError("sito non valido")
     return v
 
@@ -184,11 +190,16 @@ def indice():
         return {}
 
 
+TUTTE = (*CATEGORIE, DOH)
+
+
 def file_lista(categoria):
-    if categoria not in indice():
-        return None
-    percorso = cartella() / f"{categoria}.bloom"
-    return percorso if percorso.is_file() else None
+    """File della lista. Il nome si prende dall'elenco fisso, mai da quello ricevuto."""
+    for nota in TUTTE:
+        if nota == categoria and nota in indice():
+            percorso = cartella() / f"{nota}.bloom"
+            return percorso if percorso.is_file() else None
+    return None
 
 
 def _nomi_da_tar(archivio, cartelle):
