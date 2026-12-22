@@ -10,6 +10,7 @@ Ogni familiare vede solo i figli che gestisce: per gli altri la risposta è 404.
 
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Sum
@@ -436,6 +437,25 @@ class Luogo(ParentView):
 
 def _rubrica(user):
     return [{"id": n.pk} | n.leggi() for n in services.family_numbers(user)]
+
+
+class AppFiglio(ParentView):
+    """Dati per il QR della prima accensione (ADR-0039): dove scaricare l'app del figlio e
+    l'impronta del certificato che la firma. Vuoto se l'istanza non pubblica l'APK."""
+
+    def get(self, request):
+        conf = getattr(settings, "EDUWISP_FAMILY_CHILD_APP", None) or {}
+        url, impronta = conf.get("download_url", ""), conf.get("signature_checksum", "")
+        if not (url.startswith("https://") and impronta):
+            return Response({"disponibile": False})
+        return Response(
+            {
+                "disponibile": True,
+                "componente": "org.eduwisp.family/.servizio.Amministratore",
+                "download_url": url,
+                "signature_checksum": impronta,
+            }
+        )
 
 
 class Rubrica(ParentView):
