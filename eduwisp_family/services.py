@@ -1113,7 +1113,8 @@ def web_for_device(child, now=None):
         "categorie": bloccate,
         "nomi_categorie": {c: filtro_web.CATEGORIE[c][0] for c in bloccate},
         # Le eccezioni del genitore valgono solo per i minorenni.
-        "consentiti": web["consentiti"] if minorenne else [],
+        # I siti di aiuto vengono prima di tutto: «consentiti» vince su «bloccati» e sulle liste.
+        "consentiti": [*filtro_web.SITI_DI_AIUTO, *web["consentiti"]] if attivo else [],
         "bloccati": web["bloccati"] if minorenne else [],
         "liste": {c: liste[c] for c in categorie_liste if c in liste},
         "ricerca_sicura": filtro_web.RICERCA_SICURA if minorenne else [],
