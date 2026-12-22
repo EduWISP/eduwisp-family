@@ -31,11 +31,16 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 | Rubrica di famiglia: numeri che i figli possono sempre chiamare (nome e numero di un'altra persona), **cifrati**; valgono per tutti i figli di quel familiare | Lasciar partire quelle chiamate quando le altre sono bloccate | Finché il familiare non li toglie; **nessun registro delle chiamate** | Familiari collegati e figlio |
 | App installate con un'icona (nome del pacchetto e nome), **cifrate** | Decidere app per app cosa consentire | **Solo l'elenco attuale**, sovrascritto; cancellato con il telefono | Familiari collegati |
 | Regole, blocchi temporanei, richieste di tempo extra con nota | Applicare le regole | Finché il figlio esiste | Familiari collegati e il figlio |
+| Filtro web: categorie cambiate dal genitore e siti consentiti o bloccati, **cifrati** (ADR-0042) | Applicare il filtro scelto per l'età | Finché il figlio esiste | Familiari collegati e il figlio |
+| **Tentativi di aprire un sito bloccato**: solo il nome del sito e la categoria, **cifrati**; mai l'indirizzo della pagina né il resto della navigazione | Avvisare il genitore e fare il riepilogo | **30 giorni**, poi cancellati | Familiari collegati |
+| Richieste del figlio di aprire un sito (sito e nota), **cifrate** | Decidere se consentirlo | **30 giorni** | Familiari collegati e il figlio |
 | Avvisi (protezione disattivata, telefono silenzioso, richiesta di disinstallare) | Proteggere il controllo scelto dal genitore | Finché il familiare non li cancella | Familiari collegati |
 
 **Mai raccolti** (RC-005): messaggi, chat, email, contenuti, cronologia dei siti, tasti premuti, schermate, chiamate, storico delle posizioni.
 
-**Dai 18 anni** il ragazzo decide sulla posizione dal suo telefono e può togliere l'app; non partono più avvisi di protezione.
+**Dai 18 anni** il ragazzo decide sulla posizione dal suo telefono e può togliere l'app; non partono più avvisi di protezione. Il filtro web si spegne, a meno che non sia lui a tenerlo, e i suoi tentativi non arrivano più ai familiari.
+
+Il **filtro web** lavora sul dispositivo del figlio: il server non riceve la cronologia della navigazione, solo i tentativi bloccati. Le liste per categoria sono quelle dell'Università di Tolosa (UT1, CC BY-SA 4.0).
 
 ---
 

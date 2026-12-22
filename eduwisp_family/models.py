@@ -21,6 +21,8 @@ USO_GIORNI = 30
 """Riepiloghi d'uso conservati, poi cancellati (minimizzazione)."""
 ACCESSI_GIORNI = 90
 """Registro di chi ha visto la posizione, poi cancellato."""
+WEB_GIORNI = 30
+"""Tentativi di aprire siti bloccati, poi cancellati (ADR-0042)."""
 
 
 def scrivi_json(valore, contesto):
@@ -123,6 +125,11 @@ class Rules(models.Model):
     pause_until = models.DateTimeField("blocco temporaneo fino a", null=True, blank=True)
     # Impronta PBKDF2 del PIN del familiare, cifrata: un PIN di 6 cifre si indovinerebbe.
     pin_encrypted = models.TextField(blank=True, editable=False)
+    # Filtro web (ADR-0042): categorie cambiate dal genitore e siti consentiti o bloccati.
+    # Cifrato: i siti dicono molto della famiglia.
+    web_encrypted = models.TextField(blank=True, editable=False)
+    # Ultima fascia d'età vista: quando cambia, avviso ai familiari.
+    web_band = models.CharField(max_length=10, blank=True, editable=False)
     version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -144,6 +151,18 @@ class Rules(models.Model):
         if not self.pin_encrypted:
             return None
         return cifratura.decifra(self.pin_encrypted, self._contesto_pin())
+
+    WEB_VUOTO = {"categorie": {}, "consentiti": [], "bloccati": [], "resta_da_adulto": False}
+
+    @property
+    def web(self):
+        """{"categorie": {categoria: bloccata}, "consentiti", "bloccati", "resta_da_adulto"}."""
+        dati = leggi_json(self.web_encrypted, f"eduwisp_family.Rules.web:{self.child_id}", {})
+        return self.WEB_VUOTO | dati
+
+    @web.setter
+    def web(self, valore):
+        self.web_encrypted = scrivi_json(valore, f"eduwisp_family.Rules.web:{self.child_id}")
 
 
 class DeviceKind(models.TextChoices):
@@ -473,6 +492,10 @@ class AlertKind(models.TextChoices):
     NUOVA_APP = "new_app", "nuova app da approvare"
     FAMILIARE = "guardian", "un familiare si è aggiunto"
     AGGIORNAMENTO = "update", "aggiornamento da autorizzare"
+    SITO_BLOCCATO = "web_blocked", "sito bloccato"
+    SITO_RICHIESTA = "web_request", "il figlio chiede di aprire un sito"
+    FASCIA_WEB = "web_age", "filtro web: nuova fascia d'età"
+    RIEPILOGO_WEB = "web_summary", "riepilogo dei siti bloccati"
 
 
 class Alert(models.Model):
@@ -538,3 +561,68 @@ class GuardianSignup(models.Model):
         if self.email_verified_at:
             return "da approvare"
         return "email da confermare"
+
+
+class WebAttempt(models.Model):
+    """Tentativo di aprire un sito bloccato (ADR-0042): nome del sito e categoria, **cifrati**.
+
+    Mai l'indirizzo completo della pagina, né il resto della navigazione. Conservato
+    [WEB_GIORNI] giorni.
+    """
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="web_attempts")
+    device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
+    data_encrypted = models.TextField(editable=False)
+    at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        verbose_name = "sito bloccato"
+        verbose_name_plural = "siti bloccati"
+        ordering = ["-at"]
+
+    def __str__(self):
+        return f"Sito bloccato per {self.child}"
+
+    def _contesto(self):
+        return f"eduwisp_family.WebAttempt:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"sito", "categoria"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
+
+
+class WebUnblockRequest(models.Model):
+    """Il figlio chiede di aprire un sito bloccato; un familiare decide. Sito **cifrato**."""
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="web_requests")
+    device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
+    data_encrypted = models.TextField(editable=False)
+    status = models.CharField(
+        max_length=10, choices=RequestStatus.choices, default=RequestStatus.IN_ATTESA
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "richiesta di aprire un sito"
+        verbose_name_plural = "richieste di aprire un sito"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Richiesta di {self.child} ({self.get_status_display()})"
+
+    def _contesto(self):
+        return f"eduwisp_family.WebUnblockRequest:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"sito", "nota"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
