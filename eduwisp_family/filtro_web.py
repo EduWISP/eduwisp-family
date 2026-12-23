@@ -84,6 +84,19 @@ RICERCA_SICURA = [
 DOH_SPENTO = ["use-application-dns.net"]
 """Nome «canarino»: se non si risolve, Firefox spegne il suo DNS cifrato automatico."""
 
+# Siti di aiuto **mai bloccati**, nemmeno dal genitore: come i numeri di emergenza per le chiamate.
+# Un figlio deve poter chiedere aiuto anche contro chi lo controlla (DPIA, ADR-0042).
+SITI_DI_AIUTO = [
+    "azzurro.it",  # Telefono Azzurro
+    "114.it",  # Emergenza infanzia 114
+    "1522.eu",  # Numero antiviolenza e stalking
+    "generazioniconnesse.it",  # Safer Internet Centre italiano
+    "commissariatodips.it",  # Polizia postale
+    "telefonoamico.it",
+    "samaritansonlus.org",
+    "salute.gov.it",
+]
+
 FALSI_POSITIVI = 0.001
 SITI_MASSIMO = 500
 # Un'etichetta del nome; il nome intero si controlla pezzo per pezzo, senza espressioni annidate.

@@ -153,7 +153,8 @@ def test_il_genitore_cambia_categorie_e_siti(liste):
     assert web["versione"] > versione
     web = web["filtro_web"]
     assert "social" in web["categorie"] and "violenza" not in web["categorie"]
-    assert web["consentiti"] == ["www.wikipedia.org"] and web["bloccati"] == ["gioco.example"]
+    assert web["consentiti"] == [*filtro_web.SITI_DI_AIUTO, "www.wikipedia.org"]
+    assert web["bloccati"] == ["gioco.example"]
     # Lo stesso sito non può essere sia consentito sia bloccato.
     r = api.put(f"{P}figli/{pk}/filtro-web", {"bloccati": ["www.wikipedia.org"]}, format="json")
     assert r.status_code == 400
@@ -226,7 +227,7 @@ def test_richiesta_di_aprire_un_sito(liste):
     )
     r = api.post(f"{P}filtro-web/richieste/{richiesta['id']}", {"approva": True}, format="json")
     assert r.json()["stato"] == "approved"
-    assert tel.get(P + "telefono/regole").json()["filtro_web"]["consentiti"] == ["social.example"]
+    assert tel.get(P + "telefono/regole").json()["filtro_web"]["consentiti"][-1] == "social.example"
     assert (
         api.post(
             f"{P}filtro-web/richieste/{richiesta['id']}", {"approva": False}, format="json"
@@ -279,3 +280,14 @@ def test_filtro_spento_avvisa_il_genitore(liste):
     tel.post(P + "telefono/stato", {"protezioni": {"web_filter": True}}, format="json")
     tel.post(P + "telefono/stato", {"protezioni": {"web_filter": False}}, format="json")
     assert Alert.objects.get(child_id=pk, kind=AlertKind.PROTEZIONE).detail == "web_filter"
+
+
+def test_siti_di_aiuto_mai_bloccati():
+    _, api = familiare("mamma-aiuto")
+    c = Child.objects.get(pk=figlio(api, 12))
+    # Anche se il genitore prova a bloccarli, al telefono arrivano tra i consentiti.
+    services.set_web(c, {"bloccati": ["azzurro.it"]})
+    w = services.web_for_device(Child.objects.get(pk=c.pk))
+    assert "azzurro.it" in w["consentiti"]
+    assert "114.it" in w["consentiti"]
+    assert set(filtro_web.SITI_DI_AIUTO) <= set(w["consentiti"])
