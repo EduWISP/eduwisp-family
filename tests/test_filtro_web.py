@@ -115,7 +115,8 @@ def test_liste_preparate_dall_archivio(liste):
 def test_regole_del_telefono_per_eta(liste):
     _, api = familiare("padre")
     for anni, attese in (
-        (12, list(filtro_web.CATEGORIE)),
+        # Un telefono che non dichiara la funzione «pubblicita» (app vecchia) non la riceve.
+        (12, [c for c in filtro_web.CATEGORIE if c != "pubblicita"]),
         (14, ["adulti", "azzardo", "incontri", "armi", "droghe", "violenza"]),
         (16, ["adulti", "azzardo"]),
         (19, []),
@@ -291,3 +292,70 @@ def test_siti_di_aiuto_mai_bloccati():
     assert "azzurro.it" in w["consentiti"]
     assert "114.it" in w["consentiti"]
     assert set(filtro_web.SITI_DI_AIUTO) <= set(w["consentiti"])
+
+
+def test_pubblicita_silenziosa_e_solo_ai_dispositivi_che_la_supportano(tmp_path, settings):
+    settings.EDUWISP_FAMILY_WEB_LISTS_DIR = str(tmp_path / "liste-web")
+    tar = tmp_path / "blacklists.tar.gz"
+    archivio(tar, {"adult": ["adulti.example"]})
+    testo = tmp_path / "pubblicita.txt"
+    testo.write_text(
+        "# lista di prova\nannunci.example\ntracciatore.example # commento\nazzurro.it\n"
+    )
+    call_command(
+        "family_liste_web",
+        archivio=str(tar),
+        testo=[f"pubblicita={testo}"],
+        stdout=io.StringIO(),
+    )
+    indice = filtro_web.indice()
+    # I siti di aiuto non finiscono mai in una lista.
+    assert indice["pubblicita"]["nomi"] == 2
+    bit = filtro_web.file_lista("pubblicita").read_bytes()
+    m, k = indice["pubblicita"]["bit"], indice["pubblicita"]["funzioni"]
+    assert filtro_web.nel_bloom(bit, m, k, "annunci.example")
+    assert not filtro_web.nel_bloom(bit, m, k, "azzurro.it")
+    assert k >= 19  # falsi positivi circa uno su un milione (con 0,001 sarebbero 10)
+
+    _, api = familiare("padre")
+    pk = figlio(api, 12)
+    vecchio, _ = telefono(api, pk)
+    nuovo, device = telefono(api, pk)
+    r = nuovo.post(P + "telefono/stato", {"funzioni": ["pubblicita", "boh"]}, format="json")
+    assert r.status_code == 200, r.content
+    device.refresh_from_db()
+    assert device.features == ["pubblicita"]
+    web = r.json()["filtro_web"]
+    assert "pubblicita" in web["categorie"] and web["silenziose"] == ["pubblicita"]
+    assert "pubblicita" in web["liste"]
+    vecchio_web = vecchio.get(P + "telefono/regole").json()["filtro_web"]
+    assert "pubblicita" not in vecchio_web["categorie"] and vecchio_web["silenziose"] == []
+
+    # Nessun tentativo salvato e nessun avviso per la pubblicità.
+    url = P + "telefono/filtro-web/bloccato"
+    r = nuovo.post(url, {"sito": "annunci.example", "categoria": "pubblicita"}, format="json")
+    assert r.status_code == 201 and r.json()["avviso"] is False
+    assert WebAttempt.objects.count() == 0
+    assert not Alert.objects.filter(child_id=pk, kind=AlertKind.SITO_BLOCCATO).exists()
+
+    # Il genitore vede quali dispositivi non la applicano.
+    scheda = api.get(f"{P}figli/{pk}").json()["filtro_web"]
+    pub = next(c for c in scheda["categorie"] if c["chiave"] == "pubblicita")
+    assert pub["bloccata"] and pub["di_base"] and pub["silenziosa"] and pub["supportata"]
+    assert pub["non_supportata_da"] == ["Telefono di prova"]
+    adulti = next(c for c in scheda["categorie"] if c["chiave"] == "adulti")
+    assert adulti["non_supportata_da"] == [] and not adulti["silenziosa"]
+
+    # Il genitore la può spegnere.
+    r = api.put(f"{P}figli/{pk}/filtro-web", {"categorie": {"pubblicita": False}}, format="json")
+    assert r.status_code == 200, r.content
+    web = nuovo.get(P + "telefono/regole").json()["filtro_web"]
+    assert "pubblicita" not in web["categorie"]
+
+
+def test_pubblicita_per_eta():
+    assert "pubblicita" in filtro_web.FASCE["fino_13"]
+    assert "pubblicita" in filtro_web.FASCE["14_15"]
+    assert "pubblicita" in filtro_web.FASCE["16_17"]
+    assert filtro_web.FASCE["adulto"] == ()
+    assert "pubblicita" not in filtro_web.RESTA_DA_ADULTO

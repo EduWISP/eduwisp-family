@@ -11,7 +11,7 @@ urlpatterns += [path("", include("eduwisp_family.urls"))]
 
 Comando periodico, ogni 10 minuti circa: `python manage.py family_controlli` (avvisi per i telefoni che non comunicano da 30 minuti, cancellazione dell'uso più vecchio di 30 giorni, dei tentativi bloccati del filtro web e dei codici scaduti; avviso quando il figlio cambia fascia d'età e riepilogo giornaliero dei siti bloccati).
 
-Filtro web (ADR-0042), una volta alla settimana: `python manage.py family_liste_web` scarica le liste UT1 (CC BY-SA 4.0, circa 100 MB) e prepara i filtri in `EDUWISP_FAMILY_WEB_LISTS_DIR` (predefinita `/var/lib/eduwisp/liste-web`); `--archivio` usa un `blacklists.tar.gz` già scaricato. La fonte si cambia con `EDUWISP_FAMILY_WEB_LISTS_URL` (solo `https://`).
+Filtro web (ADR-0042), una volta alla settimana: `python manage.py family_liste_web` scarica le liste UT1 (CC BY-SA 4.0, circa 100 MB) e prepara i filtri in `EDUWISP_FAMILY_WEB_LISTS_DIR` (predefinita `/var/lib/eduwisp/liste-web`); `--archivio` usa un `blacklists.tar.gz` già scaricato. La categoria «pubblicità e tracciamento» viene da HaGeZi Multi LIGHT (GPL-3.0, `filtro_web.FONTI_TESTO`); `--testo pubblicita=FILE` usa una lista già scaricata. Se una lista di testo non si scarica, le altre si preparano lo stesso. La fonte si cambia con `EDUWISP_FAMILY_WEB_LISTS_URL` (solo `https://`).
 
 ## API `/api/family/v1/`
 
@@ -84,4 +84,4 @@ pytest -q
 
 ---
 
-🇬🇧 *Django app `eduwisp_family`, API under `/api/family/v1/`: `telefono/*` for the child's phone (credential from a one-time pairing code), the rest for family members with the EduWISP Family app token. Periodic command `family_controlli` (silent-phone alerts, web-filter age-band alerts and daily summary, purge of old usage, codes and blocked-site attempts); `family_liste_web` downloads the UT1 lists and builds per-category Bloom filters (ADR-0042). Only the latest location is stored; usage is kept 30 days.*
+🇬🇧 *Django app `eduwisp_family`, API under `/api/family/v1/`: `telefono/*` for the child's phone (credential from a one-time pairing code), the rest for family members with the EduWISP Family app token. Periodic command `family_controlli` (silent-phone alerts, web-filter age-band alerts and daily summary, purge of old usage, codes and blocked-site attempts); `family_liste_web` downloads the UT1 lists (plus HaGeZi Light, GPL-3.0, for the silent ads-and-tracking category) and builds per-category Bloom filters (ADR-0042). Only the latest location is stored; usage is kept 30 days.*

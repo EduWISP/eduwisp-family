@@ -40,7 +40,7 @@ Nessun legame con studenti, classi, tablet o personale dell'istituto: il figlio 
 
 **Dai 18 anni** il ragazzo decide sulla posizione dal suo telefono e può togliere l'app; non partono più avvisi di protezione. Il filtro web si spegne, a meno che non sia lui a tenerlo, e i suoi tentativi non arrivano più ai familiari.
 
-Il **filtro web** lavora sul dispositivo del figlio: il server non riceve la cronologia della navigazione, solo i tentativi bloccati. Le liste per categoria sono quelle dell'Università di Tolosa (UT1, CC BY-SA 4.0).
+Il **filtro web** lavora sul dispositivo del figlio: il server non riceve la cronologia della navigazione, solo i tentativi bloccati. Le liste per categoria sono quelle dell'Università di Tolosa (UT1, CC BY-SA 4.0); quella di pubblicità e tracciamento è HaGeZi Multi LIGHT (GPL-3.0). Per la pubblicità il server non riceve nemmeno i tentativi bloccati: il blocco riduce i dati che i terzi raccolgono sul minore e non ne aggiunge a EduWISP.
 
 ---
 

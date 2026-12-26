@@ -41,7 +41,22 @@ CATEGORIE = {
     "armi": ("armi e materiale pericoloso", ("dangerous_material",)),
     "droghe": ("droghe", ("drogue",)),
     "violenza": ("violenza", ("agressif",)),
+    # Non viene da UT1: lista a parte (FONTI_TESTO).
+    "pubblicita": ("pubblicità e tracciamento", ()),
 }
+# Liste in formato testo, un nome per riga (vale anche per i sottodomini).
+FONTI_TESTO = {
+    "pubblicita": (
+        "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light-onlydomains.txt",
+        "HaGeZi Multi LIGHT, GPL-3.0",
+    ),
+}
+SILENZIOSE = ("pubblicita",)
+"""Categorie senza notifica al figlio e senza tentativi al server: sarebbero centinaia al
+giorno (ADR-0042, modifica del 23 dicembre 2026)."""
+FUNZIONI = {"pubblicita": "pubblicita"}
+"""Categorie che il dispositivo applica solo se dichiara la funzione: la versione delle app per
+i negozi può non averla (Google Play vieta di bloccare la pubblicità di altre app)."""
 DOH = "doh"
 """Servizi di DNS cifrato: bloccati sempre finché il filtro è acceso, o il browser lo aggira."""
 CARTELLE_DOH = ("doh",)
@@ -49,8 +64,8 @@ CARTELLE_DOH = ("doh",)
 FASCE = {
     # Fino a 13 anni: tutte.
     "fino_13": tuple(CATEGORIE),
-    "14_15": ("adulti", "azzardo", "incontri", "armi", "droghe", "violenza"),
-    "16_17": ("adulti", "azzardo"),
+    "14_15": ("adulti", "azzardo", "incontri", "armi", "droghe", "violenza", "pubblicita"),
+    "16_17": ("adulti", "azzardo", "pubblicita"),
     "adulto": (),
 }
 NOMI_FASCE = {
@@ -98,6 +113,9 @@ SITI_DI_AIUTO = [
 ]
 
 FALSI_POSITIVI = 0.001
+# Una categoria silenziosa non avvisa il figlio, che non potrebbe chiedere di aprire un sito
+# bloccato per sbaglio: falsi positivi molto più rari (circa uno su un milione).
+FALSI_POSITIVI_SILENZIOSE = 0.000001
 SITI_MASSIMO = 500
 # Un'etichetta del nome; il nome intero si controlla pezzo per pezzo, senza espressioni annidate.
 ETICHETTA = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
@@ -235,8 +253,24 @@ def _nomi_da_tar(archivio, cartelle):
     return nomi
 
 
-def prepara_liste(percorso_tar, destinazione=None):
+def _nomi_da_testo(percorso):
+    nomi = set()
+    with open(percorso, encoding="utf-8", errors="ignore") as f:
+        for riga in f:
+            riga = riga.split("#", 1)[0].strip()
+            if not riga:
+                continue
+            try:
+                nomi.add(nome_sito(riga))
+            except ValueError:
+                continue
+    return nomi
+
+
+def prepara_liste(percorso_tar, destinazione=None, testi=None):
     """Dall'archivio UT1 (``blacklists.tar.gz``) prepara un filtro per categoria e l'indice.
+
+    [testi] è {categoria: file di testo} per le categorie di FONTI_TESTO.
 
     Scrive in una cartella nuova e poi la sostituisce, così i dispositivi non leggono mai
     una lista a metà. Restituisce l'indice.
@@ -247,21 +281,33 @@ def prepara_liste(percorso_tar, destinazione=None):
     risultato = {}
     tutte = {c: cartelle for c, (_, cartelle) in CATEGORIE.items()} | {DOH: CARTELLE_DOH}
     with tarfile.open(percorso_tar) as archivio:
-        for categoria, cartelle in tutte.items():
-            nomi = _nomi_da_tar(archivio, set(cartelle))
-            if not nomi:
-                continue
-            bit, m, k = crea_bloom(sorted(nomi))
-            (nuova / f"{categoria}.bloom").write_bytes(bit)
-            risultato[categoria] = {
-                "versione": hashlib.sha256(bit).hexdigest()[:16],
-                "bit": m,
-                "funzioni": k,
-                "nomi": len(nomi),
-                "byte": len(bit),
-            }
+        insiemi = {c: _nomi_da_tar(archivio, set(cartelle)) for c, cartelle in tutte.items()}
+    for categoria, percorso in (testi or {}).items():
+        if categoria in FONTI_TESTO:
+            insiemi[categoria] = _nomi_da_testo(percorso)
+    for categoria, nomi in insiemi.items():
+        # I siti di aiuto non finiscono mai in una lista.
+        nomi = nomi - set(SITI_DI_AIUTO)
+        if not nomi:
+            continue
+        p = FALSI_POSITIVI_SILENZIOSE if categoria in SILENZIOSE else FALSI_POSITIVI
+        bit, m, k = crea_bloom(sorted(nomi), p)
+        (nuova / f"{categoria}.bloom").write_bytes(bit)
+        risultato[categoria] = {
+            "versione": hashlib.sha256(bit).hexdigest()[:16],
+            "bit": m,
+            "funzioni": k,
+            "nomi": len(nomi),
+            "byte": len(bit),
+        }
     (nuova / "indice.json").write_text(
-        json.dumps({"categorie": risultato, "fonte": "UT1, CC BY-SA 4.0"}, indent=1)
+        json.dumps(
+            {
+                "categorie": risultato,
+                "fonte": "UT1, CC BY-SA 4.0; " + "; ".join(f for _, f in FONTI_TESTO.values()),
+            },
+            indent=1,
+        )
     )
     vecchia = dest.with_name(dest.name + ".vecchia")
     if dest.exists():
