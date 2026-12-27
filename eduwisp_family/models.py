@@ -185,6 +185,9 @@ class FamilyDevice(models.Model):
     paired_at = models.DateTimeField("collegato il", auto_now_add=True)
     last_seen_at = models.DateTimeField("ultimo contatto", null=True, blank=True)
     protections = models.JSONField("protezioni attive", default=dict, blank=True)
+    # Funzioni che questa versione dell'app sa applicare (per esempio «pubblicita»): la
+    # versione per i negozi di app può non averle (ADR-0042).
+    features = models.JSONField("funzioni dell'app", default=list, blank=True)
     # Solo l'elenco attuale, {pacchetto: nome}, cifrato: può rivelare salute, fede o abitudini.
     installed_encrypted = models.TextField(blank=True, editable=False)
     # Primo elenco ricevuto: quelle app c'erano già e sono approvate.

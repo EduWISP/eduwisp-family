@@ -743,7 +743,7 @@ def rules_for_device(device, now=None):
         "aggiornamento_autorizzato": device.update_authorized,
         # Solo computer: ora in cui spegnersi (avvisando prima chi lo usa); null = niente.
         "spegni_alle": device.shutdown_at.isoformat() if device.shutdown_at else None,
-        "filtro_web": web_for_device(child, now),
+        "filtro_web": web_for_device(child, now, device),
     }
 
 
@@ -934,6 +934,12 @@ def report(device, data, now=None):
     device.last_seen_at = now
     device.silent_alerted_at = None
     device.app_version = str(data.get("versione", device.app_version))[:32]
+    if "funzioni" in data:
+        funzioni = data["funzioni"]
+        if not isinstance(funzioni, list):
+            raise ValidationError("funzioni: elenco non valido.")
+        note = set(filtro_web.FUNZIONI.values())
+        device.features = sorted({str(f) for f in funzioni[:20]} & note)
     # Il PC si è spento ed è stato riacceso: lo spegnimento chiesto è fatto.
     if device.shutdown_at and now >= device.shutdown_at + timedelta(minutes=1):
         device.shutdown_at = None
@@ -949,6 +955,7 @@ def report(device, data, now=None):
             "last_seen_at",
             "silent_alerted_at",
             "app_version",
+            "features",
             "update_available",
             "update_authorized",
             "shutdown_at",
@@ -1097,11 +1104,20 @@ def web_blocked_categories(child, today):
     return fascia, [c for c in filtro_web.CATEGORIE if c in base]
 
 
-def web_for_device(child, now=None):
+def _supporta(device, categoria):
+    funzione = filtro_web.FUNZIONI.get(categoria)
+    return funzione is None or funzione in (device.features or [])
+
+
+def web_for_device(child, now=None, device=None):
     """Quello che il dispositivo applica: niente navigazione torna indietro al server."""
     now = now or timezone.now()
     oggi = timezone.localdate(now)
     fascia, bloccate = web_blocked_categories(child, oggi)
+    if device is not None:
+        # Le app vecchie, o quelle per i negozi, non ricevono le categorie che non sanno
+        # applicare: una lista silenziosa trattata come normale farebbe centinaia di notifiche.
+        bloccate = [c for c in bloccate if _supporta(device, c)]
     web = child.rules.web
     minorenne = fascia != "adulto"
     attivo = minorenne or bool(bloccate)
@@ -1112,6 +1128,8 @@ def web_for_device(child, now=None):
         "fascia": fascia,
         "categorie": bloccate,
         "nomi_categorie": {c: filtro_web.CATEGORIE[c][0] for c in bloccate},
+        # Niente notifica al figlio e niente tentativi al server per queste.
+        "silenziose": [c for c in bloccate if c in filtro_web.SILENZIOSE],
         # Le eccezioni del genitore valgono solo per i minorenni.
         # I siti di aiuto vengono prima di tutto: «consentiti» vince su «bloccati» e sulle liste.
         "consentiti": [*filtro_web.SITI_DI_AIUTO, *web["consentiti"]] if attivo else [],
@@ -1188,6 +1206,8 @@ def record_web_attempt(device, sito, categoria, now=None):
     if categoria not in (*filtro_web.CATEGORIE, filtro_web.DOH, "genitore"):
         raise ValidationError("categoria: non valida.")
     child = device.child
+    if categoria in filtro_web.SILENZIOSE:
+        return False  # pubblicità e simili: nessun dato raccolto, nessun avviso
     if child.is_adult(timezone.localdate(now)):
         return False  # da maggiorenne il filtro è suo: niente al genitore
     oggi = WebAttempt.objects.filter(child=child, at__gte=now - timedelta(days=1))
@@ -1258,6 +1278,7 @@ def web_for_parent(child, now=None):
     fascia, bloccate = web_blocked_categories(child, oggi)
     web = child.rules.web
     base = set(filtro_web.FASCE[fascia])
+    dispositivi = [d for d in child.devices.all() if d.released_at is None]
     tentativi = [
         {"sito": d["sito"], "categoria": d["categoria"], "il": a.at.isoformat()}
         for a in child.web_attempts.all()[:50]
@@ -1270,7 +1291,18 @@ def web_for_parent(child, now=None):
         "data_nascita_mancante": child.birth_date is None,
         "modificabile": fascia != "adulto",
         "categorie": [
-            {"chiave": c, "nome": nome, "bloccata": c in bloccate, "di_base": c in base}
+            {
+                "chiave": c,
+                "nome": nome,
+                "bloccata": c in bloccate,
+                "di_base": c in base,
+                "silenziosa": c in filtro_web.SILENZIOSE,
+                # Dispositivi che non la applicano (app vecchia o versione per i negozi).
+                "non_supportata_da": [
+                    d.model or str(d.get_kind_display()) for d in dispositivi if not _supporta(d, c)
+                ],
+                "supportata": not dispositivi or any(_supporta(d, c) for d in dispositivi),
+            }
             for c, (nome, _) in filtro_web.CATEGORIE.items()
         ],
         "consentiti": web["consentiti"],

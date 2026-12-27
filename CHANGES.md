@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- **Filtro web: categoria «Pubblicità e tracciamento»** (ADR-0042, modifica del 23 dicembre 2026). Lista HaGeZi Multi LIGHT (GPL-3.0, circa 100 mila nomi), accesa di base per i minorenni, il genitore la può spegnere. È **silenziosa**: nessuna notifica al figlio, nessun tentativo salvato sul server, nessun avviso al genitore. Falsi positivi circa uno su un milione. Il dispositivo dichiara in `telefono/stato` le `funzioni` che sa applicare (`["pubblicita"]`): le app vecchie e le versioni per i negozi non ricevono la categoria, e la scheda del genitore dice quali dispositivi non la applicano (`non_supportata_da`). I siti di aiuto non finiscono mai in nessuna lista. Nuova opzione `family_liste_web --testo pubblicita=FILE`. Migrazione `0022`. / *New silent "Ads and tracking" category (HaGeZi Light, GPL-3.0), sent only to devices that declare support for it.*
+
 - **Siti di aiuto mai bloccati** dal filtro web (`filtro_web.SITI_DI_AIUTO`: Telefono Azzurro, 114, 1522, Generazioni Connesse, Polizia postale, Telefono Amico, Samaritans, Ministero della Salute): arrivano al dispositivo in testa ai consentiti, quindi vincono anche sui siti bloccati dal genitore, come i numeri di emergenza per le chiamate. / *Help sites are never blocked, not even by the parent.*
 
 - `GET /api/family/v1/app-figlio`: dati per il QR della prima accensione (ADR-0039), cioè componente, indirizzo HTTPS dell'APK e impronta del certificato, da `EDUWISP_FAMILY_CHILD_APP`. Senza APK pubblicato risponde `disponibile: false`. / *Data for the device-owner provisioning QR.*
