@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+"""Pannello web del genitore con l'interfaccia ad albero (ADR-0044, passo 1).
+
+Pagine fatte dal server: albero dei figli a sinistra, schede in alto, attività
+recenti in basso. Con JavaScript attivo, rami e schede si aprono senza ricaricare
+la pagina (pannello.js chiede solo il frammento centrale); senza, tutto funziona
+lo stesso con pagine intere. Gli stessi permessi dell'app Genitore: solo i propri
+figli, verifica in due passaggi obbligatoria (ADR-0025).
+"""
+
+from functools import wraps
+
+from django.contrib import messages
+from django.contrib.auth.views import LogoutView, redirect_to_login
+from django.core.exceptions import ValidationError
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+from eduwisp_users import due_passaggi
+from eduwisp_users.auth import is_read_only_account
+from eduwisp_users.web_due_passaggi import LoginConCodice
+
+from . import services
+from .models import Alert, Child, ExtraTimeRequest, RequestStatus
+from .views import _figlio
+
+SCHEDE = [
+    ("riepilogo", "Riepilogo"),
+    ("dispositivi", "Dispositivi"),
+    ("regole", "Regole"),
+    ("posizione", "Posizione"),
+    ("richieste", "Richieste"),
+]
+PAUSE = [15, 30, 60, 120]
+
+
+class Accedi(LoginConCodice):
+    template_name = "eduwisp_family/pannello/accedi.html"
+    redirect_authenticated_user = True
+    next_page = "eduwisp_family:pannello"
+
+
+class Esci(LogoutView):
+    next_page = "eduwisp_family:accedi"
+
+
+def _genitore(vista):
+    """Accesso fatto, verifica in due passaggi attiva e almeno un figlio da seguire."""
+
+    @wraps(vista)
+    def controlla(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path(), reverse("eduwisp_family:accedi"))
+        if not (is_read_only_account(request.user) or due_passaggi.attiva(request.user)):
+            return render(request, "eduwisp_family/pannello/verifica.html", status=403)
+        return vista(request, *args, **kwargs)
+
+    return controlla
+
+
+def _mio_figlio(request, pk):
+    try:
+        return services.child_for(request.user, pk)
+    except Child.DoesNotExist:
+        raise Http404 from None
+
+
+def _sola_lettura(request):
+    return is_read_only_account(request.user) or bool(request.session.get("vedi_come"))
+
+
+def _attivita(figli):
+    """Ultimi avvisi dei figli: una vista di quello che c'è già, non un registro nuovo."""
+    return Alert.objects.filter(child__in=figli).select_related("child", "device")[:10]
+
+
+def _pagina(request, modello, contesto):
+    """Pagina intera, o solo il frammento centrale se lo chiede pannello.js."""
+    figli = list(services.children_for(request.user))
+    contesto = {
+        "figli": figli,
+        "attivita": _attivita(figli),
+        "sola_lettura": _sola_lettura(request),
+        "schede": SCHEDE,
+        **contesto,
+    }
+    if request.headers.get("X-Frammento") == "1":
+        return render(request, modello, contesto)
+    return render(request, "eduwisp_family/pannello/base.html", contesto | {"modello": modello})
+
+
+@_genitore
+def pannello(request):
+    now = timezone.now()
+    figli = services.children_for(request.user)
+    return _pagina(
+        request,
+        "eduwisp_family/pannello/_tutti.html",
+        {"riepiloghi": [_figlio(c, now) for c in figli]},
+    )
+
+
+@_genitore
+def figlio(request, pk, scheda="riepilogo"):
+    if scheda not in dict(SCHEDE):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    # La posizione si legge (e l'accesso si registra) solo nella sua scheda.
+    chi = request.user if scheda == "posizione" else None
+    dati = _figlio(child, timezone.now(), dettaglio=True, chi=chi)
+    if scheda != "posizione":
+        for t in dati["telefoni"]:
+            t["posizione"] = None
+    return _pagina(
+        request,
+        "eduwisp_family/pannello/_figlio.html",
+        {
+            "figlio": child,
+            "dati": dati,
+            "scheda": scheda,
+            "pause": PAUSE,
+        },
+    )
+
+
+@require_POST
+@_genitore
+def pausa(request, pk):
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    try:
+        services.pause(child, int(request.POST.get("minuti", "")))
+    except (ValueError, ValidationError):
+        messages.error(request, "Durata della pausa non valida.")
+    return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="riepilogo")
+
+
+@require_POST
+@_genitore
+def decidi(request, pk):
+    if _sola_lettura(request):
+        raise Http404
+    richiesta = get_object_or_404(
+        ExtraTimeRequest,
+        pk=pk,
+        child__in=services.children_for(request.user),
+        status=RequestStatus.IN_ATTESA,
+    )
+    services.decide_extra(request.user, richiesta, request.POST.get("approva") == "1")
+    return redirect("eduwisp_family:pannello_scheda", pk=richiesta.child_id, scheda="richieste")

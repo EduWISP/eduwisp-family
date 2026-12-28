@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% load pannello %}
+<table>
+  <thead><tr><th>Dispositivo</th><th>Stato</th><th>Ultimo contatto</th><th>Versione app</th><th>Limite al giorno</th></tr></thead>
+  <tbody>
+  {% for t in dati.telefoni %}
+    <tr>
+      <td>{{ t.modello }}</td>
+      <td>{% if t.non_risponde %}<span class="stato arancio">Non risponde</span>
+          {% elif t.protetto %}<span class="stato verde">Protetto</span>
+          {% else %}<span class="stato rosso">Protezioni spente</span>{% endif %}
+          {% if t.rimozione_chiesta %}<span class="stato arancio">Chiede la rimozione</span>{% endif %}
+          {% if t.aggiornamento_disponibile %}<span class="stato arancio">Aggiornamento disponibile</span>{% endif %}</td>
+      <td>{{ t.ultimo_contatto|quando|default:"mai" }}</td>
+      <td>{{ t.versione|default:"—" }}</td>
+      <td>{% if t.limite_giornaliero %}{{ t.limite_giornaliero }} min{% else %}nessuno{% endif %}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="5">Nessun dispositivo collegato. Collegalo con il codice dall'app Genitore.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

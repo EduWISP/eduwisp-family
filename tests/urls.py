@@ -8,4 +8,5 @@ urlpatterns = [
     path("family/", family_admin.urls),
     path("", include("eduwisp_api.urls")),
     path("", include("eduwisp_family.urls")),
+    path("", include("eduwisp_users.urls")),
 ]

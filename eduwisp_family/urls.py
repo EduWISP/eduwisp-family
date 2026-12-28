@@ -4,7 +4,7 @@
 
 from django.urls import path
 
-from . import registrazione_web, views
+from . import pannello, registrazione_web, views
 
 app_name = "eduwisp_family"
 P = "api/family/v1/"
@@ -17,6 +17,14 @@ urlpatterns = [
         registrazione_web.conferma,
         name="registrati_conferma",
     ),
+    # Pannello web del genitore con l'interfaccia ad albero (ADR-0044)
+    path("genitore/", pannello.pannello, name="pannello"),
+    path("genitore/accedi/", pannello.Accedi.as_view(), name="accedi"),
+    path("genitore/esci/", pannello.Esci.as_view(), name="esci"),
+    path("genitore/figli/<int:pk>/", pannello.figlio, name="pannello_figlio"),
+    path("genitore/figli/<int:pk>/pausa/", pannello.pausa, name="pannello_pausa"),
+    path("genitore/figli/<int:pk>/<slug:scheda>/", pannello.figlio, name="pannello_scheda"),
+    path("genitore/richieste/<int:pk>/", pannello.decidi, name="pannello_decidi"),
     # Telefono del figlio
     path(P + "telefono/collega", views.Collega.as_view(), name="collega"),
     path(P + "telefono/regole", views.Regole.as_view(), name="regole"),
