@@ -387,6 +387,7 @@ def test_richiesta_di_aiuto_solo_ai_genitori():
     assert [e["tipo"] for e in elenco] == ["danger", "bullying"]
     assert elenco[1]["testo"] == "mi prendono in giro" and elenco[1]["posizione"] is None
     assert elenco[0]["posizione"]["lat"] == 41.9
+    assert api.get(f"{P}figli/{pk}").json()["aiuto"][0]["tipo"] == "danger"
     from eduwisp_family.models import Alert, HelpRequest
 
     assert Alert.objects.filter(kind="help").count() == 2

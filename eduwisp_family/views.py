@@ -382,6 +382,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
             ],
             "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
             "filtro_web": services.web_for_parent(child, now),
+            "aiuto": services.help_for_parent(child),
             # Il ruolo di chi guarda: si sceglie una volta e vale per tutti i suoi figli.
             "mio_ruolo": child.guardians.filter(user=chi).values_list("role", flat=True).first()
             or "",
