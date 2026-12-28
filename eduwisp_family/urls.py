@@ -32,6 +32,9 @@ urlpatterns = [
     ),
     path(P + "telefono/filtro-web/bloccato", views.SitoBloccato.as_view(), name="sito_bloccato"),
     path(P + "telefono/filtro-web/richiesta", views.ChiediSito.as_view(), name="chiedi_sito"),
+    path(P + "telefono/aiuto", views.ChiediAiuto.as_view(), name="chiedi_aiuto"),
+    path(P + "figli/<int:pk>/aiuto", views.AiutoFiglio.as_view(), name="aiuto_figlio"),
+    path(P + "aiuto/<int:pk>/letto", views.AiutoLetto.as_view(), name="aiuto_letto"),
     path(P + "telefono/filtro-web/da-adulto", views.FiltroDaAdulto.as_view(), name="web_adulto"),
     # Familiari
     path(P + "figli", views.Figli.as_view(), name="figli"),

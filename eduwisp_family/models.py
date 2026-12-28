@@ -499,6 +499,7 @@ class AlertKind(models.TextChoices):
     SITO_RICHIESTA = "web_request", "il figlio chiede di aprire un sito"
     FASCIA_WEB = "web_age", "filtro web: nuova fascia d'età"
     RIEPILOGO_WEB = "web_summary", "riepilogo dei siti bloccati"
+    AIUTO = "help", "richiesta di aiuto"
 
 
 class Alert(models.Model):
@@ -518,6 +519,46 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} — {self.child}"
+
+
+class HelpKind(models.TextChoices):
+    PERICOLO = "danger", "sono in pericolo"
+    BULLISMO = "bullying", "qualcuno mi fa del male o mi prende in giro"
+
+
+class HelpRequest(models.Model):
+    """Richiesta di aiuto del figlio (ADR-0043): solo per i genitori, mai per la scuola.
+
+    Testo, luogo, da quando ed eventuale posizione sono **cifrati**; si cancella un anno dopo.
+    """
+
+    child = models.ForeignKey(Child, on_delete=models.CASCADE, related_name="help_requests")
+    device = models.ForeignKey(FamilyDevice, on_delete=models.SET_NULL, null=True)
+    kind = models.CharField(max_length=10, choices=HelpKind.choices)
+    data_encrypted = models.TextField(editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    read_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "richiesta di aiuto"
+        verbose_name_plural = "richieste di aiuto"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} — {self.child}"
+
+    def _contesto(self):
+        return f"eduwisp_family.HelpRequest:{self.child_id}"
+
+    def scrivi(self, dati):
+        self.data_encrypted = cifratura.cifra(json.dumps(dati), self._contesto())
+
+    def leggi(self):
+        """{"testo", "luogo", "da_quando", "posizione"} in chiaro, solo in memoria."""
+        return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
 
 
 class GuardianSignup(models.Model):
