@@ -32,6 +32,7 @@ from .models import (
     ExtraTimeRequest,
     FamilyDevice,
     FamilyNumber,
+    HelpRequest,
     LastLocation,
     Place,
     RequestStatus,
@@ -172,6 +173,22 @@ class ChiediSito(DeviceView):
             request.auth, request.data.get("sito"), request.data.get("nota", "")
         )
         return Response({"richiesta": r.pk, "stato": r.status}, status=201)
+
+
+class ChiediAiuto(DeviceView):
+    """ADR-0043: sempre disponibile, anche in pausa e a tempo finito."""
+
+    def post(self, request):
+        d = request.data
+        r = services.request_help(
+            request.auth,
+            d.get("tipo"),
+            d.get("testo", ""),
+            d.get("luogo", ""),
+            d.get("da_quando", ""),
+            d.get("posizione"),
+        )
+        return Response({"richiesta": r.pk}, status=201)
 
 
 class FiltroDaAdulto(DeviceView):
@@ -365,6 +382,7 @@ def _figlio(child, now, dettaglio=False, chi=None):
             ],
             "familiari": sorted(g.display_name for g in child.guardians.select_related("user")),
             "filtro_web": services.web_for_parent(child, now),
+            "aiuto": services.help_for_parent(child),
             # Il ruolo di chi guarda: si sceglie una volta e vale per tutti i suoi figli.
             "mio_ruolo": child.guardians.filter(user=chi).values_list("role", flat=True).first()
             or "",
@@ -618,6 +636,20 @@ class FiltroWeb(ParentView):
         services.set_web(child, request.data)
         child.rules.refresh_from_db()
         return Response(services.web_for_parent(child))
+
+
+class AiutoFiglio(ParentView):
+    def get(self, request, pk):
+        return Response(services.help_for_parent(self.child(pk)))
+
+
+class AiutoLetto(ParentView):
+    def post(self, request, pk):
+        richiesta = get_object_or_404(
+            HelpRequest, pk=pk, child__in=services.children_for(request.user)
+        )
+        services.mark_help_read(request.user, richiesta)
+        return Response({"letta": richiesta.read_at.isoformat()})
 
 
 class DecidiSito(ParentView):

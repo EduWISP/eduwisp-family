@@ -359,3 +359,60 @@ def test_pubblicita_per_eta():
     assert "pubblicita" in filtro_web.FASCE["16_17"]
     assert filtro_web.FASCE["adulto"] == ()
     assert "pubblicita" not in filtro_web.RESTA_DA_ADULTO
+
+
+def test_richiesta_di_aiuto_solo_ai_genitori():
+    _, api = familiare("madre")
+    pk = figlio(api, 12)
+    tel, _ = telefono(api, pk)
+    url = P + "telefono/aiuto"
+    r = tel.post(
+        url,
+        {
+            "tipo": "bullying",
+            "testo": "mi prendono in giro",
+            "luogo": "online",
+            "da_quando": "ottobre",
+        },
+        format="json",
+    )
+    assert r.status_code == 201
+    pos = {"lat": 41.9, "lon": 12.5, "accuracy": 8}
+    assert tel.post(url, {"tipo": "danger", "posizione": pos}, format="json").status_code == 201
+    # Posizione solo con «sono in pericolo»; tipo e luogo controllati.
+    assert tel.post(url, {"tipo": "bullying", "posizione": pos}, format="json").status_code == 400
+    assert tel.post(url, {"tipo": "altro"}, format="json").status_code == 400
+    assert tel.post(url, {"tipo": "bullying", "luogo": "casa"}, format="json").status_code == 400
+    elenco = api.get(f"{P}figli/{pk}/aiuto").json()
+    assert [e["tipo"] for e in elenco] == ["danger", "bullying"]
+    assert elenco[1]["testo"] == "mi prendono in giro" and elenco[1]["posizione"] is None
+    assert elenco[0]["posizione"]["lat"] == 41.9
+    assert api.get(f"{P}figli/{pk}").json()["aiuto"][0]["tipo"] == "danger"
+    from eduwisp_family.models import Alert, HelpRequest
+
+    assert Alert.objects.filter(kind="help").count() == 2
+    assert "prendono" not in HelpRequest.objects.first().data_encrypted
+    # Un altro genitore non vede nulla.
+    _, estraneo = familiare("estraneo")
+    assert estraneo.get(f"{P}figli/{pk}/aiuto").status_code == 404
+    assert estraneo.post(f"{P}aiuto/{elenco[0]['id']}/letto").status_code == 404
+    assert api.post(f"{P}aiuto/{elenco[0]['id']}/letto").status_code == 200
+    assert not Alert.objects.filter(kind="help", read_at__isnull=True).exists()
+
+
+def test_richieste_di_aiuto_cancellate_dopo_un_anno():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from eduwisp_family import services
+    from eduwisp_family.models import HelpRequest
+
+    _, api = familiare("padre")
+    pk = figlio(api, 12)
+    tel, _ = telefono(api, pk)
+    assert tel.post(P + "telefono/aiuto", {"tipo": "bullying"}, format="json").status_code == 201
+    services.purge(timezone.now() + timedelta(days=364))
+    assert HelpRequest.objects.count() == 1
+    services.purge(timezone.now() + timedelta(days=366))
+    assert HelpRequest.objects.count() == 0

@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Richiesta di aiuto del figlio (ADR-0043): `POST telefono/aiuto` (sono in pericolo, con posizione facoltativa; bullismo, con testo, luogo e da quando), sempre disponibile. Arriva solo ai familiari con l'avviso «richiesta di aiuto»; dati cifrati, cancellati dopo un anno. Per i genitori: `GET figli/<id>/aiuto` e `POST aiuto/<id>/letto`.
+
 - **Filtro web: categoria «Pubblicità e tracciamento»** (ADR-0042, modifica del 23 dicembre 2026). Lista HaGeZi Multi LIGHT (GPL-3.0, circa 100 mila nomi), accesa di base per i minorenni, il genitore la può spegnere. È **silenziosa**: nessuna notifica al figlio, nessun tentativo salvato sul server, nessun avviso al genitore. Falsi positivi circa uno su un milione. Il dispositivo dichiara in `telefono/stato` le `funzioni` che sa applicare (`["pubblicita"]`): le app vecchie e le versioni per i negozi non ricevono la categoria, e la scheda del genitore dice quali dispositivi non la applicano (`non_supportata_da`). I siti di aiuto non finiscono mai in nessuna lista. Nuova opzione `family_liste_web --testo pubblicita=FILE`. Migrazione `0022`. / *New silent "Ads and tracking" category (HaGeZi Light, GPL-3.0), sent only to devices that declare support for it.*
 
 - **Siti di aiuto mai bloccati** dal filtro web (`filtro_web.SITI_DI_AIUTO`: Telefono Azzurro, 114, 1522, Generazioni Connesse, Polizia postale, Telefono Amico, Samaritans, Ministero della Salute): arrivano al dispositivo in testa ai consentiti, quindi vincono anche sui siti bloccati dal genitore, come i numeri di emergenza per le chiamate. / *Help sites are never blocked, not even by the parent.*

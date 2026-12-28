@@ -28,6 +28,8 @@ from .models import (
     FamilyNumber,
     GuardianInvite,
     GuardianRole,
+    HelpKind,
+    HelpRequest,
     LastLocation,
     LocationView,
     PairingCode,
@@ -1063,7 +1065,92 @@ def purge(now=None):
     scadenza = now - timedelta(days=WEB_GIORNI)
     e = WebAttempt.objects.filter(at__lt=scadenza).delete()[0]
     f = WebUnblockRequest.objects.filter(created_at__lt=scadenza).delete()[0]
-    return a + b + c + d + e + f
+    g = HelpRequest.objects.filter(created_at__lt=now - timedelta(days=AIUTO_GIORNI)).delete()[0]
+    return a + b + c + d + e + f + g
+
+
+# --- Richieste di aiuto (ADR-0043) -----------------------------------------------
+
+AIUTO_GIORNI = 365
+AIUTO_AL_GIORNO = 20
+AIUTO_LUOGHI = {"", "scuola", "online", "fuori"}
+
+
+def _posizione(valore):
+    if not valore:
+        return None
+    try:
+        lat, lon = float(valore["lat"]), float(valore["lon"])
+        acc = valore.get("accuracy")
+        acc = None if acc is None else max(0.0, float(acc))
+    except (KeyError, TypeError, ValueError):
+        raise ValidationError("posizione: valori non validi.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValidationError("posizione: fuori dai limiti.")
+    return {"lat": lat, "lon": lon, "accuracy": acc}
+
+
+def request_help(device, tipo, testo="", luogo="", da_quando="", posizione=None, now=None):
+    """Il figlio chiede aiuto: arriva solo ai suoi familiari, con un avviso prioritario.
+
+    Funziona anche in pausa, di notte e a tempo finito. La posizione si allega solo per
+    «sono in pericolo» e solo se il figlio l'ha scelta sul telefono.
+    """
+    now = now or timezone.now()
+    if tipo not in HelpKind.values:
+        raise ValidationError("tipo: non valido.")
+    luogo = str(luogo or "")
+    if luogo not in AIUTO_LUOGHI:
+        raise ValidationError("luogo: non valido.")
+    if tipo != HelpKind.PERICOLO and posizione:
+        raise ValidationError("posizione: solo per «sono in pericolo».")
+    child = device.child
+    if (
+        HelpRequest.objects.filter(child=child, created_at__gt=now - timedelta(days=1)).count()
+        >= AIUTO_AL_GIORNO
+    ):
+        raise ValidationError("Troppe richieste oggi: chiama il 112 o il 19696.")
+    r = HelpRequest(child=child, device=device, kind=tipo)
+    r.scrivi(
+        {
+            "testo": str(testo or "")[:2000],
+            "luogo": luogo,
+            "da_quando": str(da_quando or "")[:100],
+            "posizione": _posizione(posizione),
+        }
+    )
+    r.save()
+    _alert(device, AlertKind.AIUTO, r.get_kind_display())
+    return r
+
+
+def help_for_parent(child):
+    out = []
+    for r in child.help_requests.all()[:100]:
+        d = r.leggi()
+        out.append(
+            {
+                "id": r.pk,
+                "tipo": r.kind,
+                "testo": d["testo"],
+                "luogo": d["luogo"],
+                "da_quando": d["da_quando"],
+                "posizione": d["posizione"],
+                "creata": r.created_at.isoformat(),
+                "letta": r.read_at.isoformat() if r.read_at else None,
+            }
+        )
+    return out
+
+
+def mark_help_read(user, richiesta, now=None):
+    if richiesta.read_at is None:
+        richiesta.read_at = now or timezone.now()
+        richiesta.read_by = user
+        richiesta.save(update_fields=["read_at", "read_by"])
+        Alert.objects.filter(
+            child=richiesta.child, kind=AlertKind.AIUTO, read_at__isnull=True
+        ).update(read_at=richiesta.read_at)
 
 
 ACCESSO_INTERVALLO = timedelta(minutes=10)
