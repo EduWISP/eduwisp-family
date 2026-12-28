@@ -23,6 +23,7 @@ urlpatterns = [
     path("genitore/esci/", pannello.Esci.as_view(), name="esci"),
     path("genitore/figli/<int:pk>/", pannello.figlio, name="pannello_figlio"),
     path("genitore/figli/<int:pk>/pausa/", pannello.pausa, name="pannello_pausa"),
+    path("genitore/figli/<int:pk>/regole/salva/", pannello.regole, name="pannello_regole"),
     path("genitore/figli/<int:pk>/<slug:scheda>/", pannello.figlio, name="pannello_scheda"),
     path("genitore/richieste/<int:pk>/", pannello.decidi, name="pannello_decidi"),
     # Telefono del figlio

@@ -63,3 +63,8 @@ button:focus { outline: 3px solid #f2b400; outline-offset: 2px; }
   .telaio { grid-template-columns: 1fr; }
   .albero { border-right: 0; border-bottom: 1px solid var(--bordo); }
 }
+.modulo p, .modulo fieldset { margin: 0 0 1rem; }
+.modulo fieldset { border: 1px solid #cbd2d8; border-radius: 6px; padding: .6rem 1rem; }
+.modulo input[type=number], .modulo input[type=time] { font: inherit; padding: .35rem .5rem; border: 1px solid #8a949c; border-radius: 6px; }
+.modulo input:focus { outline: 3px solid #f2b400; outline-offset: 1px; }
+.modulo label { margin-right: .4rem; }

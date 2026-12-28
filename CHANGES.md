@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Pannello web del genitore: le regole principali (tempo al giorno, notte, app nuove da approvare, chiamate solo verso i numeri consentiti) si cambiano anche dal web, con gli stessi controlli dell'app (ADR-0044, passo 2). / *Parent web panel: main rules can be edited from the web too.*
+
 - Pannello web del genitore con l'interfaccia ad albero (ADR-0044, passo 1), in `/genitore/`: albero dei figli, schede Riepilogo, Dispositivi, Regole, Posizione e Richieste, attività recenti. Pausa e tempo extra si decidono anche da qui. Verifica in due passaggi obbligatoria; la posizione si legge, e l'accesso si registra, solo nella sua scheda.
 
 - Richiesta di aiuto del figlio (ADR-0043): `POST telefono/aiuto` (sono in pericolo, con posizione facoltativa; bullismo, con testo, luogo e da quando), sempre disponibile. Arriva solo ai familiari con l'avviso «richiesta di aiuto»; dati cifrati, cancellati dopo un anno. Per i genitori: `GET figli/<id>/aiuto` e `POST aiuto/<id>/letto`.

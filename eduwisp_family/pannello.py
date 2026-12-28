@@ -139,6 +139,39 @@ def pausa(request, pk):
     return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="riepilogo")
 
 
+def _minuti(valore):
+    valore = (valore or "").strip()
+    if not valore:
+        return None
+    if not valore.isdigit():
+        raise ValidationError("Tempo al giorno: scrivi i minuti, o lascia vuoto per nessun limite.")
+    return int(valore)
+
+
+@require_POST
+@_genitore
+def regole(request, pk):
+    """Le regole principali anche dal web (ADR-0044, passo 2): stessi controlli dell'app."""
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    try:
+        services.set_rules(
+            child,
+            {
+                "limite_giornaliero": _minuti(request.POST.get("limite")),
+                "notte_dalle": request.POST.get("notte_dalle", "").strip(),
+                "notte_fino": request.POST.get("notte_fino", "").strip(),
+                "approva_nuove": request.POST.get("approva_nuove") == "1",
+                "blocca_chiamate": request.POST.get("blocca_chiamate") == "1",
+            },
+        )
+    except ValidationError as e:
+        for m in e.messages:
+            messages.error(request, m)
+    return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="regole")
+
+
 @require_POST
 @_genitore
 def decidi(request, pk):

@@ -106,3 +106,57 @@ def test_la_posizione_si_registra_solo_nella_sua_scheda():
     figlio = services.create_child(user, "Miky")
     c.get(f"/genitore/figli/{figlio.pk}/")
     assert figlio.location_views.count() == 0
+
+
+def test_regole_dal_pannello():
+    user, c = _genitore("papa")
+    figlio = services.create_child(user, "Miky")
+    versione = figlio.rules.version
+    r = c.post(
+        f"/genitore/figli/{figlio.pk}/regole/salva/",
+        {"limite": "90", "notte_dalle": "21:30", "notte_fino": "07:00", "approva_nuove": "1"},
+    )
+    assert r.status_code == 302
+    figlio.rules.refresh_from_db()
+    assert figlio.rules.daily_limit_minutes == 90
+    assert figlio.rules.bedtime_start.strftime("%H:%M") == "21:30"
+    assert figlio.rules.approve_new is True
+    assert figlio.rules.block_calls is False
+    assert figlio.rules.version > versione
+    # Campi vuoti: nessun limite e nessuna notte.
+    c.post(
+        f"/genitore/figli/{figlio.pk}/regole/salva/",
+        {"limite": "", "notte_dalle": "", "notte_fino": ""},
+    )
+    figlio.rules.refresh_from_db()
+    assert figlio.rules.daily_limit_minutes is None
+    assert figlio.rules.bedtime_start is None
+
+
+def test_regole_non_valide_non_cambiano_nulla():
+    user, c = _genitore("papa")
+    figlio = services.create_child(user, "Miky")
+    for dati in (
+        {"limite": "tanti"},
+        {"limite": "2000"},
+        {"notte_dalle": "22:00"},
+        {"blocca_chiamate": "1"},  # nessun numero consentito
+    ):
+        r = c.post(f"/genitore/figli/{figlio.pk}/regole/salva/", dati, follow=True)
+        assert r.status_code == 200
+        assert 'role="alert"' in r.content.decode()
+    figlio.rules.refresh_from_db()
+    assert figlio.rules.daily_limit_minutes is None
+    assert figlio.rules.bedtime_start is None
+    assert figlio.rules.block_calls is False
+
+
+def test_regole_solo_dei_propri_figli_e_solo_con_post():
+    user, _ = _genitore("papa")
+    figlio = services.create_child(user, "Miky")
+    _, altro = _genitore("altro")
+    assert (
+        altro.post(f"/genitore/figli/{figlio.pk}/regole/salva/", {"limite": "5"}).status_code == 404
+    )
+    _, c = _genitore("papa2")
+    assert c.get(f"/genitore/figli/{figlio.pk}/regole/salva/").status_code == 405
