@@ -1,11 +1,32 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-<p class="nota">Le regole si cambiano dall'app Genitore. Qui le vedi tutte insieme.</p>
+{% with r=dati.regole %}
+{% if sola_lettura %}
+<p class="nota">Sola lettura: le regole non si possono cambiare.</p>
 <dl class="dati">
-  <dt>Tempo al giorno</dt><dd>{% if dati.regole.limite_giornaliero %}{{ dati.regole.limite_giornaliero }} minuti{% else %}nessun limite{% endif %}</dd>
-  <dt>Notte</dt><dd>{% if dati.regole.notte_dalle %}dalle {{ dati.regole.notte_dalle }} alle {{ dati.regole.notte_fino }}{% else %}non impostata{% endif %}</dd>
-  <dt>Chiamate</dt><dd>{% if dati.regole.blocca_chiamate %}solo i numeri consentiti{% else %}libere{% endif %} (le emergenze sono sempre possibili)</dd>
-  <dt>App nuove</dt><dd>{% if dati.regole.approva_nuove %}da approvare{% else %}libere{% endif %}</dd>
-  <dt>App bloccate</dt><dd>{{ dati.regole.app_bloccate|length }}</dd>
+  <dt>Tempo al giorno</dt><dd>{% if r.limite_giornaliero is not None %}{{ r.limite_giornaliero }} minuti{% else %}nessun limite{% endif %}</dd>
+  <dt>Notte</dt><dd>{% if r.notte_dalle %}dalle {{ r.notte_dalle }} alle {{ r.notte_fino }}{% else %}non impostata{% endif %}</dd>
+  <dt>Chiamate</dt><dd>{% if r.blocca_chiamate %}solo i numeri consentiti{% else %}libere{% endif %} (le emergenze sono sempre possibili)</dd>
+  <dt>App nuove</dt><dd>{% if r.approva_nuove %}da approvare{% else %}libere{% endif %}</dd>
+</dl>
+{% else %}
+<form method="post" action="{% url 'eduwisp_family:pannello_regole' figlio.pk %}" class="modulo">{% csrf_token %}
+  <p><label for="limite">Tempo al giorno, in minuti</label>
+    <input id="limite" name="limite" type="number" min="0" max="1440" inputmode="numeric" value="{{ r.limite_giornaliero|default_if_none:'' }}" aria-describedby="limite-aiuto">
+    <span id="limite-aiuto" class="nota">Vuoto: nessun limite.</span></p>
+  <fieldset><legend>Notte</legend>
+    <label for="notte_dalle">dalle</label> <input id="notte_dalle" name="notte_dalle" type="time" value="{{ r.notte_dalle|default_if_none:'' }}">
+    <label for="notte_fino">alle</label> <input id="notte_fino" name="notte_fino" type="time" value="{{ r.notte_fino|default_if_none:'' }}">
+    <span class="nota">Vuoti tutti e due: nessuna pausa notturna.</span></fieldset>
+  <p><label><input type="checkbox" name="approva_nuove" value="1"{% if r.approva_nuove %} checked{% endif %}> Le app nuove vanno approvate</label></p>
+  <p><label><input type="checkbox" name="blocca_chiamate" value="1"{% if r.blocca_chiamate %} checked{% endif %}> Chiamate solo verso i numeri consentiti</label>
+    <span class="nota">Le chiamate di emergenza sono sempre possibili.</span></p>
+  <p><button>Salva le regole</button></p>
+</form>
+<p class="nota">Valgono per tutti i dispositivi del figlio. App bloccate, limiti per app e filtro dei siti si cambiano dall'app Genitore.</p>
+{% endif %}
+<dl class="dati">
+  <dt>App bloccate</dt><dd>{{ r.app_bloccate|length }}</dd>
   <dt>Filtro web</dt><dd>{% if dati.filtro_web.attivo %}attivo{% else %}spento{% endif %}</dd>
   <dt>Familiari</dt><dd>{{ dati.familiari|join:", " }}</dd>
 </dl>
+{% endwith %}
