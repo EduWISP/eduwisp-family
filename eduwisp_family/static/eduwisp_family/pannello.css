@@ -5,7 +5,7 @@
   --arancio: #7a4100; --arancio-f: #fff0d6; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c1f22; background: #fff;
-  display: grid; grid-template-rows: auto auto 1fr auto; min-height: 100vh; }
+  display: flex; flex-direction: column; min-height: 100vh; }
 a { color: var(--accento); }
 .salta { position: absolute; left: -10000px; }
 .salta:focus { left: 1rem; top: .5rem; background: #fff; padding: .3rem .6rem; z-index: 2; }
@@ -16,7 +16,7 @@ a { color: var(--accento); }
 .testata form { margin: 0; }
 .link { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
 .avviso { margin: 0; padding: .5rem 1rem; background: #fff4ce; color: #3d3100; }
-.telaio { display: grid; grid-template-columns: 16rem 1fr; min-height: 0; }
+.telaio { display: grid; grid-template-columns: 16rem 1fr; flex: 1; min-height: 0; }
 .albero { background: var(--fondo); border-right: 1px solid var(--bordo); padding: .8rem .4rem; overflow: auto; }
 .albero ul { list-style: none; margin: 0; padding-left: 1rem; }
 .albero > ul { padding-left: 0; }
