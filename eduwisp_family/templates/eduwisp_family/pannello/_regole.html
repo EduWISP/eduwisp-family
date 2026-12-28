@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<p class="nota">Le regole si cambiano dall'app Genitore. Qui le vedi tutte insieme.</p>
+<dl class="dati">
+  <dt>Tempo al giorno</dt><dd>{% if dati.regole.limite_giornaliero %}{{ dati.regole.limite_giornaliero }} minuti{% else %}nessun limite{% endif %}</dd>
+  <dt>Notte</dt><dd>{% if dati.regole.notte_dalle %}dalle {{ dati.regole.notte_dalle }} alle {{ dati.regole.notte_fino }}{% else %}non impostata{% endif %}</dd>
+  <dt>Chiamate</dt><dd>{% if dati.regole.blocca_chiamate %}solo i numeri consentiti{% else %}libere{% endif %} (le emergenze sono sempre possibili)</dd>
+  <dt>App nuove</dt><dd>{% if dati.regole.approva_nuove %}da approvare{% else %}libere{% endif %}</dd>
+  <dt>App bloccate</dt><dd>{{ dati.regole.app_bloccate|length }}</dd>
+  <dt>Filtro web</dt><dd>{% if dati.filtro_web.attivo %}attivo{% else %}spento{% endif %}</dd>
+  <dt>Familiari</dt><dd>{{ dati.familiari|join:", " }}</dd>
+</dl>

@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Pannello del genitore, interfaccia ad albero (ADR-0044). Contrasto AA, colori solo per lo stato. */
+:root { color-scheme: light; --accento: #1f6f5c; --bordo: #c8ccd0; --fondo: #f4f6f7;
+  --verde: #1b5e20; --verde-f: #e3f1e4; --rosso: #8c1d18; --rosso-f: #fbe4e2;
+  --arancio: #7a4100; --arancio-f: #fff0d6; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c1f22; background: #fff;
+  display: flex; flex-direction: column; min-height: 100vh; }
+a { color: var(--accento); }
+.salta { position: absolute; left: -10000px; }
+.salta:focus { left: 1rem; top: .5rem; background: #fff; padding: .3rem .6rem; z-index: 2; }
+.testata { display: flex; gap: 1rem; align-items: center; padding: .6rem 1rem;
+  background: var(--accento); color: #fff; }
+.testata a, .testata .link { color: #fff; }
+.testata .chi { margin-left: auto; }
+.testata form { margin: 0; }
+.link { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+.avviso { margin: 0; padding: .5rem 1rem; background: #fff4ce; color: #3d3100; }
+.telaio { display: grid; grid-template-columns: 16rem 1fr; flex: 1; min-height: 0; }
+.albero { background: var(--fondo); border-right: 1px solid var(--bordo); padding: .8rem .4rem; overflow: auto; }
+.albero ul { list-style: none; margin: 0; padding-left: 1rem; }
+.albero > ul { padding-left: 0; }
+.albero a { display: block; padding: .3rem .5rem; border-radius: 4px; text-decoration: none; color: #1c1f22; }
+.albero a:hover, .albero a:focus { background: #e2e7ea; outline: 2px solid var(--accento); outline-offset: -2px; }
+.albero a[aria-current="page"] { background: var(--accento); color: #fff; font-weight: 600; }
+.albero li[aria-expanded="false"] > ul { display: none; }
+main { padding: 1rem 1.5rem; overflow: auto; }
+main:focus { outline: none; }
+h1 { font-size: 1.5rem; margin: 0 0 .8rem; }
+h2 { font-size: 1.1rem; margin: 1.4rem 0 .5rem; }
+.schede { display: flex; gap: .2rem; border-bottom: 2px solid var(--bordo); margin-bottom: 1rem; flex-wrap: wrap; }
+.schede a { padding: .5rem .9rem; text-decoration: none; color: #1c1f22; border-radius: 4px 4px 0 0; }
+.schede a[aria-selected="true"] { background: var(--accento); color: #fff; font-weight: 600; }
+.schede a:focus { outline: 2px solid var(--accento); outline-offset: 2px; }
+.riquadri { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; }
+.riquadro { border: 1px solid var(--bordo); border-radius: 6px; padding: .8rem; }
+.riquadro .numero { display: block; font-size: 1.8rem; font-weight: 700; }
+.schede-figli { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .8rem; }
+.scheda-figlio { display: flex; flex-direction: column; gap: .3rem; border: 1px solid var(--bordo);
+  border-radius: 6px; padding: .9rem; text-decoration: none; color: #1c1f22; }
+.scheda-figlio:hover, .scheda-figlio:focus { border-color: var(--accento); outline: 2px solid var(--accento); }
+.stato { display: inline-block; padding: .05rem .5rem; border-radius: 4px; font-size: .9rem; font-weight: 600; }
+.stato.verde { background: var(--verde-f); color: var(--verde); }
+.stato.rosso { background: var(--rosso-f); color: var(--rosso); }
+.stato.arancio { background: var(--arancio-f); color: var(--arancio); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--bordo); vertical-align: top; }
+th { background: var(--fondo); }
+.elenco { padding-left: 1.2rem; }
+.nota { color: #4a5157; font-size: .92rem; }
+.dati { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.2rem; }
+.dati dt { font-weight: 600; }
+.dati dd { margin: 0; }
+button { font: inherit; font-weight: 600; padding: .45rem 1rem; border: 0; border-radius: 6px;
+  background: var(--accento); color: #fff; cursor: pointer; }
+button.secondario { background: #fff; color: var(--accento); border: 1px solid var(--accento); }
+button:focus { outline: 3px solid #f2b400; outline-offset: 2px; }
+.in-riga { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
+.attivita { border-top: 1px solid var(--bordo); padding: .6rem 1.5rem 1rem; background: var(--fondo); }
+.attivita h2 { margin-top: 0; }
+.attivita table { font-size: .92rem; background: #fff; }
+@media (max-width: 45rem) {
+  .telaio { grid-template-columns: 1fr; }
+  .albero { border-right: 0; border-bottom: 1px solid var(--bordo); }
+}

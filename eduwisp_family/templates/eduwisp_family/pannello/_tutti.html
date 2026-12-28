@@ -1,0 +1,15 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<h1>I miei figli</h1>
+<div class="schede-figli">
+{% for r in riepiloghi %}
+  <a class="scheda-figlio" href="{% url 'eduwisp_family:pannello_figlio' r.id %}" data-frammento>
+    <strong>{{ r.nome }}</strong>
+    <span>{{ r.telefoni|length }} dispositiv{{ r.telefoni|length|pluralize:"o,i" }}</span>
+    {% if r.avvisi_da_leggere %}<span class="stato arancio">{{ r.avvisi_da_leggere }} avvis{{ r.avvisi_da_leggere|pluralize:"o,i" }} da leggere</span>{% endif %}
+    {% if r.richieste_in_attesa %}<span class="stato arancio">{{ r.richieste_in_attesa }} richiest{{ r.richieste_in_attesa|pluralize:"a,e" }} in attesa</span>{% endif %}
+    {% if not r.avvisi_da_leggere and not r.richieste_in_attesa %}<span class="stato verde">Tutto in ordine</span>{% endif %}
+  </a>
+{% empty %}
+  <p>Non segui ancora nessun figlio. Aggiungilo dall'app Genitore, poi torna qui.</p>
+{% endfor %}
+</div>

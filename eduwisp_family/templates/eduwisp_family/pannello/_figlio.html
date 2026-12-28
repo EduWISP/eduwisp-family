@@ -1,0 +1,11 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<h1>{{ dati.nome }}</h1>
+<div class="schede" role="tablist" aria-label="Schede di {{ dati.nome }}">
+{% for chiave, nome in schede %}
+  <a role="tab" href="{% url 'eduwisp_family:pannello_scheda' figlio.pk chiave %}" data-frammento
+     aria-selected="{% if scheda == chiave %}true{% else %}false{% endif %}">{{ nome }}</a>
+{% endfor %}
+</div>
+<div role="tabpanel">
+{% include "eduwisp_family/pannello/_"|add:scheda|add:".html" %}
+</div>

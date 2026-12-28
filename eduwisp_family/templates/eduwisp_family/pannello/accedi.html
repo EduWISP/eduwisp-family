@@ -1,0 +1,15 @@
+{% extends "eduwisp_family/pagina.html" %}
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% block title %}Accedi{% endblock %}
+{% block content %}
+<h1>Accedi</h1>
+<form method="post">{% csrf_token %}
+  {% if form.non_field_errors %}<p class="errore" role="alert">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+  <label for="id_username">Nome utente o email</label>
+  <input type="text" name="username" id="id_username" autocomplete="username" required autofocus>
+  <label for="id_password">Password</label>
+  <input type="password" name="password" id="id_password" autocomplete="current-password" required>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button>Accedi</button>
+</form>
+{% endblock %}
