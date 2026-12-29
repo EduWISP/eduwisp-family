@@ -1,16 +1,17 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% load i18n %}
 {% load pannello %}
-<p class="nota">Ogni volta che apri questa scheda l'accesso alla posizione resta registrato, e {{ dati.nome }} può vederlo.</p>
+<p class="nota">{% blocktranslate with nome=dati.nome %}Ogni volta che apri questa scheda l'accesso alla posizione resta registrato, e {{ nome }} può vederlo.{% endblocktranslate %}</p>
 {% for t in dati.telefoni %}
   <h2>{{ t.modello }}</h2>
   {% if t.posizione %}
     <p>{{ t.posizione.indirizzo|default:"Indirizzo non disponibile" }}</p>
-    <p class="nota">Aggiornata il {{ t.posizione.il|quando }}</p>
+    <p class="nota">{% blocktranslate with il=t.posizione.il|quando %}Aggiornata il {{ il }}{% endblocktranslate %}</p>
   {% elif t.posizione_attiva %}
-    <p class="stato arancio">Posizione non disponibile in questo momento</p>
+    <p class="stato arancio">{% translate "Posizione non disponibile in questo momento" %}</p>
   {% else %}
-    <p class="stato rosso">Posizione spenta su questo dispositivo</p>
+    <p class="stato rosso">{% translate "Posizione spenta su questo dispositivo" %}</p>
   {% endif %}
-{% empty %}<p>Nessun dispositivo collegato.</p>{% endfor %}
-<h2>Chi ha guardato la posizione</h2>
-<ul class="elenco">{% for v in dati.accessi_posizione %}<li>{{ v.chi }} <span class="nota">{{ v.il|quando }}</span></li>{% empty %}<li>Nessuno.</li>{% endfor %}</ul>
+{% empty %}<p>{% translate "Nessun dispositivo collegato." %}</p>{% endfor %}
+<h2>{% translate "Chi ha guardato la posizione" %}</h2>
+<ul class="elenco">{% for v in dati.accessi_posizione %}<li>{{ v.chi }} <span class="nota">{{ v.il|quando }}</span></li>{% empty %}<li>{% translate "Nessuno." %}</li>{% endfor %}</ul>

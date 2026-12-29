@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Testi delle pagine, dei messaggi e delle email segnati da tradurre e menu della lingua; le traduzioni stanno in `eduwisp-locales` (ADR-0049). *Page, message and email texts marked for translation, plus a language menu; translations live in `eduwisp-locales` (ADR-0049).*
+
 - Pannello web del genitore: codice per collegare un dispositivo (mostrato una volta), numeri sempre consentiti (aggiungi e togli), richieste di aprire un sito (apri o rifiuta). / *Parent web panel: pairing code, allowed numbers, site requests.*
 
 - Pannello web del genitore (ADR-0044): schede «App» (blocco e minuti al giorno per ogni app, per dispositivo) e «Siti» (categorie, siti sempre consentiti e sempre bloccati), con gli stessi controlli dell'app Genitore. / *Parent web panel: Apps and Sites tabs.*

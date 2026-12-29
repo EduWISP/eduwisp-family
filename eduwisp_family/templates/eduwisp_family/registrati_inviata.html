@@ -1,13 +1,14 @@
 {% extends "eduwisp_family/pagina.html" %}
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{% block title %}Controlla la posta{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Controlla la posta" %}{% endblock %}
 {% block content %}
-<h1>Controlla la posta</h1>
+<h1>{% translate "Controlla la posta" %}</h1>
 {% if link %}
-<p>Ambiente di prova: invece di spedire l'email, ti mostriamo qui il link di conferma.</p>
+<p>{% translate "Ambiente di prova: invece di spedire l'email, ti mostriamo qui il link di conferma." %}</p>
 <p class="link"><a href="{{ link }}">{{ link }}</a></p>
 {% else %}
-<p>Se l'indirizzo <strong>{{ email }}</strong> può essere registrato, riceverai un'email con il link per confermarlo. Il link vale 48 ore.</p>
-<p class="nota">Non la trovi? Guarda anche nella posta indesiderata.</p>
+<p>{% blocktranslate %}Se l'indirizzo <strong>{{ email }}</strong> può essere registrato, riceverai un'email con il link per confermarlo. Il link vale 48 ore.{% endblocktranslate %}</p>
+<p class="nota">{% translate "Non la trovi? Guarda anche nella posta indesiderata." %}</p>
 {% endif %}
 {% endblock %}

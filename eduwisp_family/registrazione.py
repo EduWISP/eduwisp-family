@@ -20,6 +20,7 @@ from django.contrib.auth import get_user_model
 from django.core.mail import mail_admins, send_mail
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext
 from eduwisp_users.secrets import hash_secret, new_secret
 
 from .models import GuardianSignup
@@ -128,11 +129,14 @@ def approva(richiesta, da):
         richiesta.user.is_active = True
         richiesta.user.save(update_fields=["is_active"])
     send_mail(
-        "Il tuo account EduWISP è attivo",
-        f"Ciao {richiesta.user.first_name},\n\n"
-        "la tua registrazione è stata approvata. Accedi dall'app EduWISP Famiglia con il tuo "
-        "indirizzo email e la password che hai scelto: al primo accesso l'app ti guiderà ad "
-        "attivare la verifica in due passaggi.\n",
+        gettext("Il tuo account EduWISP è attivo"),
+        gettext(
+            "Ciao %(nome)s,\n\n"
+            "la tua registrazione è stata approvata. Accedi dall'app EduWISP Famiglia con il tuo "
+            "indirizzo email e la password che hai scelto: al primo accesso l'app ti guiderà ad "
+            "attivare la verifica in due passaggi.\n"
+        )
+        % {"nome": richiesta.user.first_name},
         None,
         [richiesta.user.email],
         fail_silently=True,

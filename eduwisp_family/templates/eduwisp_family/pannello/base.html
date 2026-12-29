@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{% load static %}
-<html lang="it">
+{% load static i18n %}
+{% get_current_language as lingua %}<html lang="{{ lingua }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,19 +11,20 @@
 <script src="{% static 'eduwisp_family/pannello.js' %}" defer></script>
 </head>
 <body>
-<a class="salta" href="#contenuto">Vai al contenuto</a>
+<a class="salta" href="#contenuto">{% translate "Vai al contenuto" %}</a>
 <header class="testata">
   <strong>EduWISP Famiglia</strong>
   <span class="chi">{{ request.user.get_full_name|default:request.user.get_username }}</span>
-  <a href="{% url 'eduwisp_users:sicurezza' %}">Sicurezza</a>
-  <form method="post" action="{% url 'eduwisp_family:esci' %}">{% csrf_token %}<button class="link">Esci</button></form>
+  <a href="{% url 'eduwisp_users:sicurezza' %}">{% translate "Sicurezza" %}</a>
+  {% include "eduwisp_family/_lingua.html" %}
+  <form method="post" action="{% url 'eduwisp_family:esci' %}">{% csrf_token %}<button class="link">{% translate "Esci" %}</button></form>
 </header>
 {% if eduwisp_environment_notice %}<p class="avviso" role="note">{{ eduwisp_environment_notice }}</p>{% endif %}
 <div class="telaio">
-  <nav class="albero" aria-label="I miei figli">
+  <nav class="albero" aria-label="{% translate 'I miei figli' %}">
     <ul role="tree">
       <li role="treeitem" aria-expanded="true">
-        <a href="{% url 'eduwisp_family:pannello' %}" data-frammento>I miei figli</a>
+        <a href="{% url 'eduwisp_family:pannello' %}" data-frammento>{% translate "I miei figli" %}</a>
         <ul role="group">
         {% for f in figli %}
           <li role="treeitem" aria-expanded="{% if figlio.pk == f.pk %}true{% else %}false{% endif %}">
@@ -37,7 +38,7 @@
             </ul>
           </li>
         {% empty %}
-          <li class="nota">Nessun figlio ancora: aggiungilo dall'app Genitore.</li>
+          <li class="nota">{% translate "Nessun figlio ancora: aggiungilo dall'app Genitore." %}</li>
         {% endfor %}
         </ul>
       </li>
@@ -48,17 +49,17 @@
     {% include modello %}
   </main>
 </div>
-<section class="attivita" aria-label="Attività recenti">
-  <h2>Attività recenti</h2>
+<section class="attivita" aria-label="{% translate 'Attività recenti' %}">
+  <h2>{% translate "Attività recenti" %}</h2>
   <table>
-    <thead><tr><th>Quando</th><th>Figlio</th><th>Cosa</th><th>Dispositivo</th></tr></thead>
+    <thead><tr><th>{% translate "Quando" %}</th><th>{% translate "Figlio" %}</th><th>{% translate "Cosa" %}</th><th>{% translate "Dispositivo" %}</th></tr></thead>
     <tbody>
     {% for a in attivita %}
       <tr><td>{{ a.created_at|date:"j M H:i" }}</td><td>{{ a.child.name }}</td>
         <td>{{ a.get_kind_display }}{% if a.detail %}: {{ a.detail }}{% endif %}</td>
         <td>{{ a.device.model|default:"—" }}</td></tr>
     {% empty %}
-      <tr><td colspan="4">Nessuna attività recente.</td></tr>
+      <tr><td colspan="4">{% translate "Nessuna attività recente." %}</td></tr>
     {% endfor %}
     </tbody>
   </table>

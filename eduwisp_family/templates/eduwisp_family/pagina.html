@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-<html lang="it">
+{% load i18n %}
+{% get_current_language as lingua %}<html lang="{{ lingua }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,10 +26,13 @@
   .link { word-break: break-all; background: rgba(127,127,127,.15); padding: .6rem;
     border-radius: 6px; }
   .nota { font-size: .92rem; opacity: .85; }
+  .lingua { text-align: right; margin: 0 0 1rem; }
+  .lingua select { font: inherit; }
 </style>
 </head>
 <body>
 <main>
+{% include "eduwisp_family/_lingua.html" %}
 {% if eduwisp_environment_notice %}<p class="avviso" role="note">{{ eduwisp_environment_notice }}</p>{% endif %}
 {% block content %}{% endblock %}
 </main>

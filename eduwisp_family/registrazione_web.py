@@ -14,6 +14,7 @@ from django.core.mail import send_mail
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
@@ -25,27 +26,31 @@ MINIMO_PASSWORD = 12
 
 
 class RegistratiForm(forms.Form):
-    nome = forms.CharField(label="Nome", max_length=60)
-    email = forms.EmailField(label="Indirizzo email", max_length=150)
-    password = forms.CharField(label="Password", widget=forms.PasswordInput, max_length=128)
+    nome = forms.CharField(label=gettext_lazy("Nome"), max_length=60)
+    email = forms.EmailField(label=gettext_lazy("Indirizzo email"), max_length=150)
+    password = forms.CharField(
+        label=gettext_lazy("Password"), widget=forms.PasswordInput, max_length=128
+    )
     password2 = forms.CharField(
-        label="Ripeti la password", widget=forms.PasswordInput, max_length=128
+        label=gettext_lazy("Ripeti la password"), widget=forms.PasswordInput, max_length=128
     )
     dichiarazione = forms.BooleanField(
-        label=(
+        label=gettext_lazy(
             "Dichiaro di essere maggiorenne e di esercitare la responsabilità genitoriale "
             "(o la tutela) sui figli che aggiungerò."
         )
     )
     # Campo esca: invisibile alle persone, i programmi automatici lo compilano.
-    sito_web = forms.CharField(required=False, label="Lascia vuoto questo campo")
+    sito_web = forms.CharField(required=False, label=gettext_lazy("Lascia vuoto questo campo"))
 
     def clean(self):
         dati = super().clean()
         if dati.get("password") and dati.get("password") != dati.get("password2"):
-            self.add_error("password2", "Le due password non coincidono.")
+            self.add_error("password2", gettext("Le due password non coincidono."))
         elif dati.get("password") and len(dati["password"]) < MINIMO_PASSWORD:
-            self.add_error("password", f"Usa almeno {MINIMO_PASSWORD} caratteri.")
+            self.add_error(
+                "password", gettext("Usa almeno %(n)s caratteri.") % {"n": MINIMO_PASSWORD}
+            )
         elif dati.get("password"):
             try:
                 password_validation.validate_password(dati["password"])
@@ -84,7 +89,7 @@ def registrati(request):
             form.cleaned_data["nome"], form.cleaned_data["email"], form.cleaned_data["password"]
         )
     except registrazione.Piena:
-        form.add_error(None, "Troppe registrazioni in attesa: riprova tra qualche ora.")
+        form.add_error(None, gettext("Troppe registrazioni in attesa: riprova tra qualche ora."))
         return render(request, "eduwisp_family/registrati.html", {"form": form})
     if token:
         link = _link(request, token)
@@ -92,13 +97,16 @@ def registrati(request):
             contesto["link"] = link
         else:
             send_mail(
-                "Conferma la registrazione a EduWISP",
-                f"Ciao {form.cleaned_data['nome']},\n\n"
-                "per confermare il tuo indirizzo email apri questo link entro 48 ore:\n\n"
-                f"{link}\n\n"
-                "Dopo la conferma, un amministratore approverà la registrazione e riceverai "
-                "un'altra email. Se non sei stato tu, ignora questo messaggio: senza conferma "
-                "la richiesta si cancella da sola.\n",
+                gettext("Conferma la registrazione a EduWISP"),
+                gettext(
+                    "Ciao %(nome)s,\n\n"
+                    "per confermare il tuo indirizzo email apri questo link entro 48 ore:\n\n"
+                    "%(link)s\n\n"
+                    "Dopo la conferma, un amministratore approverà la registrazione e riceverai "
+                    "un'altra email. Se non sei stato tu, ignora questo messaggio: senza conferma "
+                    "la richiesta si cancella da sola.\n"
+                )
+                % {"nome": form.cleaned_data["nome"], "link": link},
                 None,
                 [form.cleaned_data["email"]],
                 fail_silently=True,
