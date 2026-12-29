@@ -19,6 +19,7 @@ console tecnica.
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.admin import UserAdmin
+from eduwisp_users import cifratura
 from eduwisp_users.admin_sites import family_admin
 
 from . import models, registrazione
@@ -87,16 +88,28 @@ family_admin.register(get_user_model(), UserAdmin)
 class GuardianSignupAdmin(admin.ModelAdmin):
     """Registrazioni dei genitori dal sito (ADR-0038): si approvano o si rifiutano da qui."""
 
-    list_display = ["email", "nome", "stato", "created_at", "email_verified_at", "approved_at"]
+    list_display = [
+        "email",
+        "nome_utente",
+        "nome",
+        "stato",
+        "created_at",
+        "email_verified_at",
+        "approved_at",
+    ]
     list_filter = [
         ("email_verified_at", admin.EmptyFieldListFilter),
         ("approved_at", admin.EmptyFieldListFilter),
     ]
-    search_fields = ["user__email", "user__first_name"]
+    search_fields = ["user__email", "user__first_name", "user__last_name", "user__username"]
     actions = ["approva", "rifiuta"]
     fields = [
         "email",
+        "nome_utente",
         "nome",
+        "birth_date",
+        "birth_place",
+        "codice_fiscale",
         "stato",
         "created_at",
         "adult_declared_at",
@@ -110,9 +123,21 @@ class GuardianSignupAdmin(admin.ModelAdmin):
     def email(self, obj):
         return obj.user.email
 
-    @admin.display(description="nome")
+    @admin.display(description="nome e cognome")
     def nome(self, obj):
-        return obj.user.first_name
+        return obj.user.get_full_name() or obj.user.first_name
+
+    @admin.display(description="nome utente")
+    def nome_utente(self, obj):
+        return obj.user.username
+
+    @admin.display(description="codice fiscale")
+    def codice_fiscale(self, obj):
+        # Solo nella scheda della singola richiesta, mai nell'elenco.
+        try:
+            return obj.codice_fiscale or "—"
+        except cifratura.DatoIllegibile:
+            return "illeggibile"
 
     @admin.display(description="stato")
     def stato(self, obj):

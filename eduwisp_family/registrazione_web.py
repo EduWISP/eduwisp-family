@@ -14,19 +14,57 @@ from django.core.mail import send_mail
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 
-from . import registrazione
+from . import codice_fiscale, registrazione
 
 MINIMO_PASSWORD = 12
 """Come in produzione; vale anche se le impostazioni non hanno validatori (modulo pubblico)."""
 
 
+def _maggiorenne(nascita, oggi):
+    compiuti = (oggi.month, oggi.day) >= (nascita.month, nascita.day)
+    return oggi.year - nascita.year - (0 if compiuti else 1) >= 18
+
+
 class RegistratiForm(forms.Form):
-    nome = forms.CharField(label=gettext_lazy("Nome"), max_length=60)
+    nome = forms.CharField(
+        label=gettext_lazy("Nome"),
+        max_length=60,
+        widget=forms.TextInput(attrs={"autocomplete": "given-name"}),
+    )
+    cognome = forms.CharField(
+        label=gettext_lazy("Cognome"),
+        max_length=60,
+        widget=forms.TextInput(attrs={"autocomplete": "family-name"}),
+    )
+    nome_utente = forms.RegexField(
+        label=gettext_lazy("Nome utente"),
+        regex=r"^[A-Za-z0-9._-]{3,30}$",
+        max_length=30,
+        help_text=gettext_lazy("Da 3 a 30 caratteri: lettere, cifre, punto, trattino."),
+        error_messages={
+            "invalid": gettext_lazy("Nome utente: da 3 a 30 caratteri tra lettere, cifre, . _ -")
+        },
+    )
+    data_nascita = forms.DateField(
+        label=gettext_lazy("Data di nascita"),
+        widget=forms.DateInput(attrs={"type": "date", "autocomplete": "bday"}, format="%Y-%m-%d"),
+    )
+    luogo_nascita = forms.CharField(
+        label=gettext_lazy("Luogo di nascita"),
+        max_length=80,
+        help_text=gettext_lazy("Comune, o Stato se sei nato all'estero."),
+    )
+    codice_fiscale = forms.CharField(
+        label=gettext_lazy("Codice fiscale"),
+        max_length=20,
+        widget=forms.TextInput(attrs={"autocapitalize": "characters", "spellcheck": "false"}),
+    )
     email = forms.EmailField(label=gettext_lazy("Indirizzo email"), max_length=150)
     password = forms.CharField(
         label=gettext_lazy("Password"), widget=forms.PasswordInput, max_length=128
@@ -43,8 +81,27 @@ class RegistratiForm(forms.Form):
     # Campo esca: invisibile alle persone, i programmi automatici lo compilano.
     sito_web = forms.CharField(required=False, label=gettext_lazy("Lascia vuoto questo campo"))
 
+    def clean_data_nascita(self):
+        nascita = self.cleaned_data["data_nascita"]
+        oggi = timezone.localdate()
+        if nascita.year < 1900 or nascita > oggi:
+            raise forms.ValidationError(gettext("Data di nascita non valida."))
+        if not _maggiorenne(nascita, oggi):
+            raise forms.ValidationError(gettext("Per registrarti devi essere maggiorenne."))
+        return nascita
+
     def clean(self):
         dati = super().clean()
+        if dati.get("codice_fiscale"):
+            try:
+                dati["codice_fiscale"] = codice_fiscale.controlla(
+                    dati["codice_fiscale"],
+                    nome=dati.get("nome", ""),
+                    cognome=dati.get("cognome", ""),
+                    nascita=dati.get("data_nascita"),
+                )
+            except codice_fiscale.CodiceNonValido as e:
+                self.add_error("codice_fiscale", gettext(str(e)))
         if dati.get("password") and dati.get("password") != dati.get("password2"):
             self.add_error("password2", gettext("Le due password non coincidono."))
         elif dati.get("password") and len(dati["password"]) < MINIMO_PASSWORD:
@@ -85,9 +142,20 @@ def registrati(request):
         # Programma automatico: stessa risposta, nessun account.
         return render(request, "eduwisp_family/registrati_inviata.html", contesto)
     try:
+        d = form.cleaned_data
         token = registrazione.richiedi(
-            form.cleaned_data["nome"], form.cleaned_data["email"], form.cleaned_data["password"]
+            d["nome"],
+            d["email"],
+            d["password"],
+            cognome=d["cognome"],
+            nome_utente=d["nome_utente"],
+            nascita=d["data_nascita"],
+            luogo=d["luogo_nascita"],
+            codice=d["codice_fiscale"],
         )
+    except registrazione.NomeUtenteUsato:
+        form.add_error("nome_utente", gettext("Questo nome utente è già usato: scegline un altro."))
+        return render(request, "eduwisp_family/registrati.html", {"form": form})
     except registrazione.Piena:
         form.add_error(None, gettext("Troppe registrazioni in attesa: riprova tra qualche ora."))
         return render(request, "eduwisp_family/registrati.html", {"form": form})
