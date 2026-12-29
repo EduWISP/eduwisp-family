@@ -24,7 +24,15 @@ from eduwisp_users.auth import is_read_only_account
 from eduwisp_users.web_due_passaggi import LoginConCodice
 
 from . import filtro_web, services
-from .models import Alert, Child, ExtraTimeRequest, FamilyDevice, RequestStatus
+from .models import (
+    Alert,
+    Child,
+    ExtraTimeRequest,
+    FamilyDevice,
+    FamilyNumber,
+    RequestStatus,
+    WebUnblockRequest,
+)
 from .views import _figlio
 
 SCHEDE = [
@@ -106,7 +114,7 @@ def pannello(request):
 
 
 @_genitore
-def figlio(request, pk, scheda="riepilogo"):
+def figlio(request, pk, scheda="riepilogo", extra=None):
     if scheda not in dict(SCHEDE):
         raise Http404
     child = _mio_figlio(request, pk)
@@ -121,6 +129,12 @@ def figlio(request, pk, scheda="riepilogo"):
         contesto["dispositivi_app"] = [_app_dispositivo(d) for d in _dispositivi(child)]
     elif scheda == "siti":
         contesto["web"] = services.web_for_parent(child)
+    elif scheda == "regole":
+        miei = set(services.family_numbers(request.user).values_list("pk", flat=True))
+        contesto["numeri"] = [
+            n | {"mio": n["id"] in miei} for n in services.numbers_for_child(child)
+        ]
+    contesto.update(extra or {})
     return _pagina(request, "eduwisp_family/pannello/_figlio.html", contesto)
 
 
@@ -260,3 +274,63 @@ def siti(request, pk):
         for m in e.messages:
             messages.error(request, m)
     return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="siti")
+
+
+@require_POST
+@_genitore
+def codice(request, pk):
+    """Codice per collegare un dispositivo del figlio: si mostra una volta sola, non si salva."""
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    extra = {
+        "codice": services.new_pairing_code(request.user, child),
+        "valido_minuti": int(services.CODICE_VALIDITA.total_seconds() // 60),
+    }
+    return figlio(request, pk=child.pk, scheda="dispositivi", extra=extra)
+
+
+@require_POST
+@_genitore
+def numero_aggiungi(request, pk):
+    """Numero che il figlio può sempre chiamare: vale per tutti i figli del familiare."""
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    try:
+        services.add_number(
+            request.user,
+            {"nome": request.POST.get("nome", ""), "numero": request.POST.get("numero")},
+        )
+    except ValidationError as e:
+        for m in e.messages:
+            messages.error(request, m)
+    return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="regole")
+
+
+@require_POST
+@_genitore
+def numero_togli(request, pk, numero):
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    try:
+        services.remove_number(request.user, services.number_for(request.user, numero))
+    except FamilyNumber.DoesNotExist:
+        raise Http404 from None
+    except ValidationError as e:
+        for m in e.messages:
+            messages.error(request, m)
+    return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="regole")
+
+
+@require_POST
+@_genitore
+def decidi_sito(request, pk):
+    if _sola_lettura(request):
+        raise Http404
+    richiesta = get_object_or_404(
+        WebUnblockRequest, pk=pk, child__in=services.children_for(request.user)
+    )
+    services.decide_web_request(request.user, richiesta, request.POST.get("approva") == "1")
+    return redirect("eduwisp_family:pannello_scheda", pk=richiesta.child_id, scheda="siti")
