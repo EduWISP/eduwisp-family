@@ -231,3 +231,21 @@ def test_email_come_nome_utente(client, aperta):
 def test_email_incompleta_come_nome_utente(client, aperta):
     r = client.post(URL, {**DATI, "nome_utente": "anna@"})
     assert "scrivilo per intero" in r.content.decode()
+
+
+def test_luogo_di_nascita_dal_codice_fiscale(client, aperta):
+    from eduwisp_users.models import Municipality
+
+    Municipality.objects.create(code="H501", name="Roma", province="RM")
+    r = client.post(URL, {**DATI, "luogo_nascita": "Milano"})
+    assert "Roma (RM)" in r.content.decode() and not GuardianSignup.objects.exists()
+    client.post(URL, {**DATI, "luogo_nascita": "roma"})
+    assert GuardianSignup.objects.get().birth_place == "Roma (RM)"
+
+
+def test_luogo_fuori_elenco_non_blocca(client, aperta):
+    from eduwisp_users.models import Municipality
+
+    Municipality.objects.create(code="F205", name="Milano", province="MI")
+    client.post(URL, DATI)
+    assert GuardianSignup.objects.get().birth_place == "Roma"

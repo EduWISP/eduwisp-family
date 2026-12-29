@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Registrazione: se il comune indicato dal codice fiscale è nell'elenco dei comuni, il luogo di nascita scritto deve corrispondere e si salva con il nome ufficiale; un codice fuori elenco non blocca. *Sign-up checks the birthplace against the municipality list when the tax code's place is known.*
+
 - Registrazione dei genitori: nome e cognome, nome utente, data e luogo di nascita e codice fiscale, controllato subito (carattere di controllo, omocodie, coerenza con nome, cognome e data) e salvato cifrato; maggiore età dalla data di nascita (ADR-0038). *Parent sign-up asks for full name, username, birth date and place and Italian tax code, checked and stored encrypted.*
 
 - Testi delle pagine, dei messaggi e delle email segnati da tradurre e menu della lingua; le traduzioni stanno in `eduwisp-locales` (ADR-0049). *Page, message and email texts marked for translation, plus a language menu; translations live in `eduwisp-locales` (ADR-0049).*

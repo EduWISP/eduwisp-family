@@ -22,6 +22,7 @@ from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
+from eduwisp_users import comuni
 
 from . import codice_fiscale, registrazione
 
@@ -109,6 +110,24 @@ class RegistratiForm(forms.Form):
             raise forms.ValidationError(gettext("Per registrarti devi essere maggiorenne."))
         return nascita
 
+    def _controlla_luogo(self, dati):
+        """Se il comune del codice fiscale è nell'elenco dei comuni, deve essere quello scritto.
+
+        Un codice che non è nell'elenco (elenco incompleto o vuoto) non blocca nessuno.
+        """
+        luogo = comuni.da_codice(codice_fiscale.codice_luogo(dati["codice_fiscale"]))
+        scritto = dati.get("luogo_nascita", "")
+        if luogo is None or not scritto:
+            return
+        if comuni.confronto(luogo.name) != comuni.confronto(scritto):
+            self.add_error(
+                "luogo_nascita",
+                gettext("Il codice fiscale indica come luogo di nascita %(luogo)s.")
+                % {"luogo": str(luogo)},
+            )
+        else:
+            dati["luogo_nascita"] = str(luogo)
+
     def clean(self):
         dati = super().clean()
         if dati.get("codice_fiscale"):
@@ -121,6 +140,8 @@ class RegistratiForm(forms.Form):
                 )
             except codice_fiscale.CodiceNonValido as e:
                 self.add_error("codice_fiscale", gettext(str(e)))
+            else:
+                self._controlla_luogo(dati)
         if dati.get("password") and dati.get("password") != dati.get("password2"):
             self.add_error("password2", gettext("Le due password non coincidono."))
         elif dati.get("password") and len(dati["password"]) < MINIMO_PASSWORD:
