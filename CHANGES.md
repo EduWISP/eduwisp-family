@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Registrazione dei genitori: nome e cognome, nome utente, data e luogo di nascita e codice fiscale, controllato subito (carattere di controllo, omocodie, coerenza con nome, cognome e data) e salvato cifrato; maggiore età dalla data di nascita (ADR-0038). *Parent sign-up asks for full name, username, birth date and place and Italian tax code, checked and stored encrypted.*
+
 - Testi delle pagine, dei messaggi e delle email segnati da tradurre e menu della lingua; le traduzioni stanno in `eduwisp-locales` (ADR-0049). *Page, message and email texts marked for translation, plus a language menu; translations live in `eduwisp-locales` (ADR-0049).*
 
 - Pannello web del genitore: codice per collegare un dispositivo (mostrato una volta), numeri sempre consentiti (aggiungi e togli), richieste di aprire un sito (apri o rifiuta). / *Parent web panel: pairing code, allowed numbers, site requests.*

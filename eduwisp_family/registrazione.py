@@ -23,7 +23,7 @@ from django.utils import timezone
 from django.utils.translation import gettext
 from eduwisp_users.secrets import hash_secret, new_secret
 
-from .models import GuardianSignup
+from .models import GuardianSignup, impronta_codice_fiscale
 
 VALIDITA = timedelta(hours=48)
 """Tempo per confermare l'indirizzo email."""
@@ -56,17 +56,34 @@ class Piena(Exception):
     """Troppe richieste in sospeso: si riprova più tardi."""
 
 
-def richiedi(nome, email, password):
+class NomeUtenteUsato(Exception):
+    """Il nome utente scelto c'è già: il genitore ne sceglie un altro."""
+
+
+def richiedi(
+    nome, email, password, *, cognome="", nome_utente="", nascita=None, luogo="", codice=""
+):
     """Crea l'utente spento e restituisce il token da mandare per email.
 
-    Restituisce ``None`` se l'indirizzo è già usato: chi chiama risponde come sempre.
+    Restituisce ``None`` se l'indirizzo o il codice fiscale sono già usati: chi chiama
+    risponde come sempre, così la pagina non rivela chi è già registrato.
     """
     pulisci_scadute()
     email = email.strip().lower()
+    nome_utente = (nome_utente or email).strip()
     User = get_user_model()
+    if User.objects.filter(username__iexact=nome_utente).exists():
+        raise NomeUtenteUsato
     if (
         User.objects.filter(username__iexact=email).exists()
         or User.objects.filter(email__iexact=email).exists()
+        # Un'email altrui come nome utente: stessa risposta, senza dire che esiste.
+        or ("@" in nome_utente and User.objects.filter(email__iexact=nome_utente).exists())
+    ):
+        return None
+    if (
+        codice
+        and GuardianSignup.objects.filter(tax_code_digest=impronta_codice_fiscale(codice)).exists()
     ):
         return None
     if GuardianSignup.objects.filter(email_verified_at__isnull=True).count() >= MAX_IN_SOSPESO:
@@ -75,14 +92,24 @@ def richiedi(nome, email, password):
     adesso = timezone.now()
     with transaction.atomic():
         utente = User.objects.create_user(
-            username=email, email=email, password=password, first_name=nome.strip(), is_active=False
+            username=nome_utente,
+            email=email,
+            password=password,
+            first_name=nome.strip(),
+            last_name=cognome.strip(),
+            is_active=False,
         )
-        GuardianSignup.objects.create(
+        richiesta = GuardianSignup(
             user=utente,
             token_hash=hash_secret(token),
             expires_at=adesso + VALIDITA,
             adult_declared_at=adesso,
+            birth_date=nascita,
+            birth_place=luogo.strip(),
         )
+        if codice:
+            richiesta.imposta_codice_fiscale(codice)
+        richiesta.save()
     return token
 
 

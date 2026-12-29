@@ -15,9 +15,15 @@ from eduwisp_family.models import GuardianSignup
 pytestmark = pytest.mark.django_db
 
 URL = "/registrati/"
+CF = "RSSNNA85C52H501A"
 PASSWORD = "Una-Password-Lunga-42"
 DATI = {
     "nome": "Anna",
+    "cognome": "Rossi",
+    "nome_utente": "anna.rossi",
+    "data_nascita": "1985-03-12",
+    "luogo_nascita": "Roma",
+    "codice_fiscale": "rssnna85c52h501a",
     "email": "Anna.Rossi@Example.org",
     "password": PASSWORD,
     "password2": PASSWORD,
@@ -48,7 +54,11 @@ def test_percorso_completo(client, aperta):
     r = client.post(URL, DATI)
     assert r.status_code == 200 and "Controlla la posta" in r.content.decode()
     utente = get_user_model().objects.get(email="anna.rossi@example.org")
-    assert utente.username == "anna.rossi@example.org" and not utente.is_active
+    assert utente.username == "anna.rossi" and not utente.is_active
+    assert utente.last_name == "Rossi"
+    richiesta = GuardianSignup.objects.get(user=utente)
+    assert richiesta.codice_fiscale == CF and CF not in richiesta.tax_code_encrypted
+    assert richiesta.birth_place == "Roma" and str(richiesta.birth_date) == "1985-03-12"
     assert authenticate(username=utente.username, password=PASSWORD) is None
 
     token = _token_dalla_mail()
@@ -135,7 +145,15 @@ def test_link_a_schermo_solo_se_abilitato(client, aperta):
 def test_tetto_alle_richieste_in_sospeso(client, aperta, monkeypatch):
     monkeypatch.setattr(registrazione, "MAX_IN_SOSPESO", 1)
     client.post(URL, DATI)
-    r = client.post(URL, {**DATI, "email": "altro@example.org"})
+    r = client.post(
+        URL,
+        {
+            **DATI,
+            "email": "altro@example.org",
+            "nome_utente": "altra",
+            "codice_fiscale": "RSSNNA85C52F205D",
+        },
+    )
     assert "riprova" in r.content.decode()
     assert GuardianSignup.objects.count() == 1
 
@@ -146,7 +164,10 @@ def test_approvazione_dal_pannello_famiglia(client, aperta):
     richiesta = GuardianSignup.objects.get()
     client.force_login(get_user_model().objects.create_superuser("gestore", "g@example.org", "x"))
     elenco = "/family/eduwisp_family/guardiansignup/"
-    assert "anna.rossi@example.org" in client.get(elenco).content.decode()
+    pagina = client.get(elenco).content.decode()
+    assert "anna.rossi@example.org" in pagina and CF not in pagina  # mai nell'elenco
+    scheda = client.get(f"{elenco}{richiesta.pk}/change/").content.decode()
+    assert CF in scheda and "Anna Rossi" in scheda and "Roma" in scheda
     client.post(elenco, {"action": "approva", "_selected_action": [richiesta.pk]})
     richiesta.refresh_from_db()
     assert richiesta.approved_at is not None and richiesta.user.is_active
@@ -157,3 +178,56 @@ def test_rifiuto_cancella_l_utente(client, aperta):
     richiesta = GuardianSignup.objects.get()
     assert registrazione.rifiuta(richiesta)
     assert not get_user_model().objects.filter(email="anna.rossi@example.org").exists()
+
+
+@pytest.mark.parametrize(
+    ("campo", "valore", "errore"),
+    [
+        ("codice_fiscale", "RSSNNA85C52H501B", "non è valido"),
+        ("codice_fiscale", "RSSNNA85C52", "16 caratteri"),
+        ("cognome", "Bianchi", "cognome"),
+        ("nome", "Maria", "nome"),
+        ("data_nascita", "1985-03-13", "data di nascita"),
+        ("data_nascita", timezone.localdate().isoformat(), "maggiorenne"),
+        ("nome_utente", "a b", "Nome utente"),
+    ],
+)
+def test_dati_anagrafici_controllati(client, aperta, campo, valore, errore):
+    r = client.post(URL, {**DATI, campo: valore})
+    assert r.status_code == 200 and errore in r.content.decode()
+    assert not GuardianSignup.objects.exists()
+
+
+def test_omocodia_accettata():
+    from eduwisp_family import codice_fiscale
+
+    # Stesso codice con la prima cifra dell'anno sostituita (omocodia): resta valido.
+    base = "RSSNNAU5C52H501"
+    cf = base + codice_fiscale.carattere_di_controllo(base)
+    from datetime import date
+
+    assert codice_fiscale.controlla(cf, nome="Anna", cognome="Rossi", nascita=date(1985, 3, 12))
+
+
+def test_nome_utente_gia_usato(client, aperta):
+    get_user_model().objects.create_user("anna.rossi", email="altra@example.org")
+    r = client.post(URL, DATI)
+    assert "già usato" in r.content.decode()
+    assert not GuardianSignup.objects.exists()
+
+
+def test_codice_fiscale_doppio_non_rivelato(client, aperta):
+    client.post(URL, DATI)
+    r = client.post(URL, {**DATI, "nome_utente": "anna2", "email": "anna2@example.org"})
+    assert r.status_code == 200 and "Controlla la posta" in r.content.decode()
+    assert GuardianSignup.objects.count() == 1
+
+
+def test_email_come_nome_utente(client, aperta):
+    client.post(URL, {**DATI, "nome_utente": "Anna.Rossi@Example.org"})
+    assert get_user_model().objects.filter(username="anna.rossi@example.org").exists()
+
+
+def test_email_incompleta_come_nome_utente(client, aperta):
+    r = client.post(URL, {**DATI, "nome_utente": "anna@"})
+    assert "scrivilo per intero" in r.content.decode()

@@ -561,6 +561,13 @@ class HelpRequest(models.Model):
         return json.loads(cifratura.decifra(self.data_encrypted, self._contesto()))
 
 
+def impronta_codice_fiscale(codice):
+    """Impronta non reversibile senza la chiave del progetto, per trovare i doppioni."""
+    from django.utils.crypto import salted_hmac
+
+    return salted_hmac("eduwisp_family.codice_fiscale", codice, algorithm="sha256").hexdigest()
+
+
 class GuardianSignup(models.Model):
     """Registrazione di un genitore dal sito (ADR-0038): l'account nasce **spento**.
 
@@ -589,6 +596,15 @@ class GuardianSignup(models.Model):
         related_name="+",
         verbose_name="approvata da",
     )
+    # Dati per riconoscere il genitore (chiesti da Michele il 30 dicembre 2026), che
+    # l'amministratore confronta prima di approvare. Il codice fiscale è cifrato; l'impronta
+    # (HMAC con la chiave del progetto) blocca i doppioni senza tenerlo in chiaro.
+    birth_date = models.DateField("data di nascita", null=True, blank=True)
+    birth_place = models.CharField("luogo di nascita", max_length=80, blank=True)
+    tax_code_encrypted = models.TextField(blank=True)
+    tax_code_digest = models.CharField(max_length=64, unique=True, null=True, blank=True)
+
+    CONTESTO_CF = "eduwisp_family.GuardianSignup.tax_code"
 
     class Meta:
         verbose_name = "registrazione di un genitore"
@@ -597,6 +613,16 @@ class GuardianSignup(models.Model):
 
     def __str__(self):
         return f"Registrazione di {self.user.email}"
+
+    def imposta_codice_fiscale(self, codice):
+        self.tax_code_encrypted = cifratura.cifra(codice, self.CONTESTO_CF)
+        self.tax_code_digest = impronta_codice_fiscale(codice)
+
+    @property
+    def codice_fiscale(self):
+        if not self.tax_code_encrypted:
+            return ""
+        return cifratura.decifra(self.tax_code_encrypted, self.CONTESTO_CF)
 
     @property
     def stato(self):

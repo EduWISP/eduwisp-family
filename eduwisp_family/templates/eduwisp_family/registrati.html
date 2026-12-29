@@ -16,10 +16,11 @@
       {% for e in campo.errors %}<p class="errore" role="alert">{% translate "Serve questa dichiarazione per registrarti." %}</p>{% endfor %}
     {% else %}
       <label for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}
+      {% if campo.help_text %}<p class="nota" id="{{ campo.id_for_label }}_aiuto">{{ campo.help_text }}</p>{% endif %}
       {% for e in campo.errors %}<p class="errore" role="alert">{{ e }}</p>{% endfor %}
     {% endif %}
   {% endfor %}
   <button type="submit">{% translate "Registrati" %}</button>
 </form>
-<p class="nota">{% translate "Ci servono solo nome ed email. Se la conferma non arriva entro 48 ore, la richiesta si cancella da sola." %}</p>
+<p class="nota">{% translate "I dati anagrafici e il codice fiscale servono solo a riconoscerti prima di approvare la registrazione: il codice fiscale è salvato cifrato. Se la conferma dell'email non arriva entro 48 ore, la richiesta si cancella da sola." %}</p>
 {% endblock %}
