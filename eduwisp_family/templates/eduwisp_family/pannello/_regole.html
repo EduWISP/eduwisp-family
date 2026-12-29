@@ -29,4 +29,24 @@
   <dt>Filtro web</dt><dd>{% if dati.filtro_web.attivo %}attivo{% else %}spento{% endif %}</dd>
   <dt>Familiari</dt><dd>{{ dati.familiari|join:", " }}</dd>
 </dl>
+<h2>Numeri sempre consentiti</h2>
+<p class="nota">Il figlio li può chiamare anche quando le chiamate sono limitate. Valgono per tutti i figli della famiglia. Le emergenze (112) sono sempre possibili.</p>
+<table>
+  <thead><tr><th>Nome</th><th>Numero</th><th></th></tr></thead>
+  <tbody>
+  {% for n in numeri %}
+    <tr><td>{{ n.nome }}</td><td>{{ n.numero }}</td>
+      <td>{% if n.mio and not sola_lettura %}<form method="post" action="{% url 'eduwisp_family:pannello_numero_togli' figlio.pk n.id %}" class="in-riga">{% csrf_token %}<button class="secondario" aria-label="Togli {{ n.nome }}">Togli</button></form>{% endif %}</td></tr>
+  {% empty %}
+    <tr><td colspan="3">Nessun numero.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if not sola_lettura %}
+<form method="post" action="{% url 'eduwisp_family:pannello_numero' figlio.pk %}" class="modulo in-riga">{% csrf_token %}
+  <label for="num-nome">Nome</label> <input id="num-nome" name="nome" maxlength="40" required>
+  <label for="num-numero">Numero</label> <input id="num-numero" name="numero" type="tel" required>
+  <button>Aggiungi</button>
+</form>
+{% endif %}
 {% endwith %}

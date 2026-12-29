@@ -20,3 +20,13 @@
   {% endfor %}
   </tbody>
 </table>
+{% if codice %}
+<div class="riquadro" role="status">
+  <p>Codice per collegare il dispositivo: <strong class="codice">{{ codice }}</strong></p>
+  <p class="nota">Scrivilo nell'app del figlio entro {{ valido_minuti }} minuti. Non viene mostrato di nuovo.</p>
+</div>
+{% elif not sola_lettura %}
+<form method="post" action="{% url 'eduwisp_family:pannello_codice' figlio.pk %}">{% csrf_token %}
+  <p><button>Collega un nuovo dispositivo</button></p>
+</form>
+{% endif %}

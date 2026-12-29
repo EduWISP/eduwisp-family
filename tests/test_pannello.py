@@ -212,3 +212,28 @@ def test_app_di_un_altro_genitore_non_si_toccano():
     _, c = _genitore("papa")
     assert c.post(f"/genitore/dispositivi/{d.pk}/app/salva/", {}).status_code == 404
     assert c.post(f"/genitore/figli/{suo.pk}/siti/salva/", {}).status_code == 404
+
+
+def test_codice_numeri_e_richieste_di_siti_dal_pannello():
+    from eduwisp_family.models import FamilyDevice, WebUnblockRequest
+
+    user, c = _genitore("papa")
+    figlio = services.create_child(user, "Miky")
+    r = c.post(f"/genitore/figli/{figlio.pk}/codice/")
+    assert r.status_code == 200 and "Codice per collegare" in r.content.decode()
+    assert figlio.pairing_codes.count() == 1
+    # Numeri sempre consentiti.
+    c.post(f"/genitore/figli/{figlio.pk}/numeri/", {"nome": "Mamma", "numero": "+39 333 1234567"})
+    numeri = services.numbers_for_child(figlio)
+    assert [n["nome"] for n in numeri] == ["Mamma"]
+    assert "Mamma" in c.get(f"/genitore/figli/{figlio.pk}/regole/").content.decode()
+    c.post(f"/genitore/figli/{figlio.pk}/numeri/{numeri[0]['id']}/togli/")
+    assert services.numbers_for_child(figlio) == []
+    # Richiesta di aprire un sito.
+    d = FamilyDevice.objects.create(child=figlio, model="Tablet", secret_hash="x" * 64)
+    services.request_web_unblock(d, "esempio.it", "per la ricerca")
+    richiesta = WebUnblockRequest.objects.get()
+    assert "esempio.it" in c.get(f"/genitore/figli/{figlio.pk}/siti/").content.decode()
+    c.post(f"/genitore/siti/{richiesta.pk}/", {"approva": "1"})
+    richiesta.refresh_from_db()
+    assert richiesta.status == "approved"
