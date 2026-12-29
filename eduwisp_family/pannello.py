@@ -23,14 +23,16 @@ from eduwisp_users import due_passaggi
 from eduwisp_users.auth import is_read_only_account
 from eduwisp_users.web_due_passaggi import LoginConCodice
 
-from . import services
-from .models import Alert, Child, ExtraTimeRequest, RequestStatus
+from . import filtro_web, services
+from .models import Alert, Child, ExtraTimeRequest, FamilyDevice, RequestStatus
 from .views import _figlio
 
 SCHEDE = [
     ("riepilogo", "Riepilogo"),
     ("dispositivi", "Dispositivi"),
     ("regole", "Regole"),
+    ("app", "App"),
+    ("siti", "Siti"),
     ("posizione", "Posizione"),
     ("richieste", "Richieste"),
 ]
@@ -114,16 +116,31 @@ def figlio(request, pk, scheda="riepilogo"):
     if scheda != "posizione":
         for t in dati["telefoni"]:
             t["posizione"] = None
-    return _pagina(
-        request,
-        "eduwisp_family/pannello/_figlio.html",
-        {
-            "figlio": child,
-            "dati": dati,
-            "scheda": scheda,
-            "pause": PAUSE,
-        },
-    )
+    contesto = {"figlio": child, "dati": dati, "scheda": scheda, "pause": PAUSE}
+    if scheda == "app":
+        contesto["dispositivi_app"] = [_app_dispositivo(d) for d in _dispositivi(child)]
+    elif scheda == "siti":
+        contesto["web"] = services.web_for_parent(child)
+    return _pagina(request, "eduwisp_family/pannello/_figlio.html", contesto)
+
+
+def _dispositivi(child):
+    return child.devices.filter(released_at__isnull=True).order_by("pk")
+
+
+def _app_dispositivo(d):
+    """App installate di un dispositivo, con blocco e limite (in chiaro solo in memoria)."""
+    limiti = d.app_limits
+    bloccate = set(d.blocked_apps)
+    app = sorted(d.installed_apps.items(), key=lambda kv: kv[1].lower())
+    return {
+        "id": d.pk,
+        "nome": d.model or d.get_kind_display(),
+        "app": [
+            {"pacchetto": p, "nome": n, "bloccata": p in bloccate, "limite": limiti.get(p)}
+            for p, n in app
+        ],
+    }
 
 
 @require_POST
@@ -185,3 +202,61 @@ def decidi(request, pk):
     )
     services.decide_extra(request.user, richiesta, request.POST.get("approva") == "1")
     return redirect("eduwisp_family:pannello_scheda", pk=richiesta.child_id, scheda="richieste")
+
+
+@require_POST
+@_genitore
+def app(request, pk):
+    """Blocchi e limiti per app di un dispositivo (ADR-0044, passo 2): stessi controlli dell'app."""
+    if _sola_lettura(request):
+        raise Http404
+    device = get_object_or_404(
+        FamilyDevice,
+        pk=pk,
+        child__in=services.children_for(request.user),
+        released_at__isnull=True,
+    )
+    installate = device.installed_apps
+    scelte = set(request.POST.getlist("bloccata")) & set(installate)
+    # Le regole su app non più installate restano come sono.
+    bloccate = [p for p in device.blocked_apps if p not in installate] + sorted(scelte)
+    limiti = {p: m for p, m in device.app_limits.items() if p not in installate}
+    try:
+        for p in installate:
+            v = request.POST.get("limite:" + p, "").strip()
+            if v:
+                if not v.isdigit():
+                    raise ValidationError("Limiti per app: scrivi i minuti, o lascia vuoto.")
+                limiti[p] = int(v)
+        services.set_device(request.user, device, {"app_bloccate": bloccate, "limiti_app": limiti})
+    except ValidationError as e:
+        for m in e.messages:
+            messages.error(request, m)
+    return redirect("eduwisp_family:pannello_scheda", pk=device.child_id, scheda="app")
+
+
+def _righe(testo):
+    return [r.strip() for r in (testo or "").splitlines() if r.strip()]
+
+
+@require_POST
+@_genitore
+def siti(request, pk):
+    """Filtro dei siti dal web (ADR-0042, ADR-0044): categorie, siti consentiti e bloccati."""
+    if _sola_lettura(request):
+        raise Http404
+    child = _mio_figlio(request, pk)
+    scelte = set(request.POST.getlist("categoria"))
+    try:
+        services.set_web(
+            child,
+            {
+                "categorie": {c: c in scelte for c in filtro_web.CATEGORIE},
+                "consentiti": _righe(request.POST.get("consentiti")),
+                "bloccati": _righe(request.POST.get("bloccati")),
+            },
+        )
+    except ValidationError as e:
+        for m in e.messages:
+            messages.error(request, m)
+    return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="siti")

@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% for d in dispositivi_app %}
+<h2>{{ d.nome }}</h2>
+{% if d.app %}
+<form method="post" action="{% url 'eduwisp_family:pannello_app' d.id %}" class="modulo">{% csrf_token %}
+<table>
+  <thead><tr><th>App</th><th>Bloccata</th><th>Minuti al giorno</th></tr></thead>
+  <tbody>
+  {% for a in d.app %}
+    <tr>
+      <td>{{ a.nome }}</td>
+      <td><input type="checkbox" name="bloccata" value="{{ a.pacchetto }}" aria-label="Blocca {{ a.nome }}"{% if a.bloccata %} checked{% endif %}{% if sola_lettura %} disabled{% endif %}></td>
+      <td><input type="number" name="limite:{{ a.pacchetto }}" min="0" max="1440" inputmode="numeric" aria-label="Minuti al giorno per {{ a.nome }}" value="{{ a.limite|default_if_none:'' }}"{% if sola_lettura %} disabled{% endif %}></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if not sola_lettura %}<p><button>Salva le app di {{ d.nome }}</button></p>{% endif %}
+</form>
+{% else %}
+<p class="nota">Il dispositivo non ha ancora mandato l'elenco delle app.</p>
+{% endif %}
+{% empty %}
+<p>Nessun dispositivo collegato.</p>
+{% endfor %}
+<p class="nota">Minuti vuoti: nessun limite per quell'app. Le app di emergenza e del telefono restano sempre disponibili.</p>

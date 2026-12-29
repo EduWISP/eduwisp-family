@@ -1,0 +1,29 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% with w=web %}
+<p>Fascia d'età: <strong>{{ w.nome_fascia }}</strong>{% if w.data_nascita_mancante %} (manca la data di nascita: si usa la fascia più protetta){% endif %}.</p>
+{% if not w.modificabile %}
+<p class="nota">Da maggiorenne il filtro dei siti lo decide il ragazzo.</p>
+{% else %}
+<form method="post" action="{% url 'eduwisp_family:pannello_siti' figlio.pk %}" class="modulo">{% csrf_token %}
+<fieldset><legend>Categorie bloccate</legend>
+{% for c in w.categorie %}
+  <p><label><input type="checkbox" name="categoria" value="{{ c.chiave }}"{% if c.bloccata %} checked{% endif %}{% if sola_lettura %} disabled{% endif %}> {{ c.nome|capfirst }}</label>
+  {% if c.di_base %}<span class="nota">consigliata per l'età</span>{% endif %}
+  {% if c.non_supportata_da %}<span class="stato arancio">non applicata da: {{ c.non_supportata_da|join:", " }}</span>{% endif %}</p>
+{% endfor %}
+</fieldset>
+<p><label for="consentiti">Siti sempre consentiti, uno per riga</label><br>
+  <textarea id="consentiti" name="consentiti" rows="4" cols="50"{% if sola_lettura %} disabled{% endif %}>{% for s in w.consentiti %}{{ s }}&#10;{% endfor %}</textarea></p>
+<p><label for="bloccati">Siti sempre bloccati, uno per riga</label><br>
+  <textarea id="bloccati" name="bloccati" rows="4" cols="50"{% if sola_lettura %} disabled{% endif %}>{% for s in w.bloccati %}{{ s }}&#10;{% endfor %}</textarea></p>
+{% if not sola_lettura %}<p><button>Salva il filtro dei siti</button></p>{% endif %}
+</form>
+{% endif %}
+<h2>Tentativi bloccati</h2>
+<p>Oggi: {{ w.tentativi_oggi }}</p>
+{% if w.tentativi %}
+<table><thead><tr><th>Sito</th><th>Categoria</th><th>Quando</th></tr></thead><tbody>
+{% for t in w.tentativi|slice:":20" %}<tr><td>{{ t.sito }}</td><td>{{ t.categoria }}</td><td>{{ t.il|slice:":16" }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+{% endwith %}
