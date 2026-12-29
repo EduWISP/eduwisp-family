@@ -77,6 +77,8 @@ def richiedi(
     if (
         User.objects.filter(username__iexact=email).exists()
         or User.objects.filter(email__iexact=email).exists()
+        # Un'email altrui come nome utente: stessa risposta, senza dire che esiste.
+        or ("@" in nome_utente and User.objects.filter(email__iexact=nome_utente).exists())
     ):
         return None
     if (

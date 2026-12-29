@@ -7,10 +7,13 @@ programmi automatici bastano un campo esca, il limite di richieste di nginx e il
 richieste in sospeso.
 """
 
+import re
+
 from django import forms
 from django.conf import settings
 from django.contrib.auth import password_validation
 from django.core.mail import send_mail
+from django.core.validators import validate_email
 from django.http import Http404
 from django.shortcuts import render
 from django.urls import reverse
@@ -42,14 +45,14 @@ class RegistratiForm(forms.Form):
         max_length=60,
         widget=forms.TextInput(attrs={"autocomplete": "family-name"}),
     )
-    nome_utente = forms.RegexField(
-        label=gettext_lazy("Nome utente"),
-        regex=r"^[A-Za-z0-9._-]{3,30}$",
-        max_length=30,
-        help_text=gettext_lazy("Da 3 a 30 caratteri: lettere, cifre, punto, trattino."),
-        error_messages={
-            "invalid": gettext_lazy("Nome utente: da 3 a 30 caratteri tra lettere, cifre, . _ -")
-        },
+    nome_utente = forms.CharField(
+        label=gettext_lazy("Nome utente o email"),
+        max_length=150,
+        help_text=gettext_lazy(
+            "Il nome con cui accederai: da 3 a 30 caratteri tra lettere, cifre, punto e trattino, "
+            "oppure il tuo indirizzo email."
+        ),
+        widget=forms.TextInput(attrs={"autocomplete": "username", "autocapitalize": "none"}),
     )
     data_nascita = forms.DateField(
         label=gettext_lazy("Data di nascita"),
@@ -80,6 +83,22 @@ class RegistratiForm(forms.Form):
     )
     # Campo esca: invisibile alle persone, i programmi automatici lo compilano.
     sito_web = forms.CharField(required=False, label=gettext_lazy("Lascia vuoto questo campo"))
+
+    def clean_nome_utente(self):
+        valore = self.cleaned_data["nome_utente"].strip()
+        if "@" in valore:
+            try:
+                validate_email(valore)
+            except forms.ValidationError:
+                raise forms.ValidationError(
+                    gettext("Se usi un indirizzo email come nome utente, scrivilo per intero.")
+                ) from None
+            return valore.lower()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{3,30}", valore):
+            raise forms.ValidationError(
+                gettext("Nome utente: da 3 a 30 caratteri tra lettere, cifre, . _ -")
+            )
+        return valore
 
     def clean_data_nascita(self):
         nascita = self.cleaned_data["data_nascita"]

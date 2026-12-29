@@ -221,3 +221,13 @@ def test_codice_fiscale_doppio_non_rivelato(client, aperta):
     r = client.post(URL, {**DATI, "nome_utente": "anna2", "email": "anna2@example.org"})
     assert r.status_code == 200 and "Controlla la posta" in r.content.decode()
     assert GuardianSignup.objects.count() == 1
+
+
+def test_email_come_nome_utente(client, aperta):
+    client.post(URL, {**DATI, "nome_utente": "Anna.Rossi@Example.org"})
+    assert get_user_model().objects.filter(username="anna.rossi@example.org").exists()
+
+
+def test_email_incompleta_come_nome_utente(client, aperta):
+    r = client.post(URL, {**DATI, "nome_utente": "anna@"})
+    assert "scrivilo per intero" in r.content.decode()
