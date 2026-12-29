@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Pannello web del genitore (ADR-0044): schede «App» (blocco e minuti al giorno per ogni app, per dispositivo) e «Siti» (categorie, siti sempre consentiti e sempre bloccati), con gli stessi controlli dell'app Genitore. / *Parent web panel: Apps and Sites tabs.*
+
 - Pannello web del genitore: le regole principali (tempo al giorno, notte, app nuove da approvare, chiamate solo verso i numeri consentiti) si cambiano anche dal web, con gli stessi controlli dell'app (ADR-0044, passo 2). / *Parent web panel: main rules can be edited from the web too.*
 
 - Pannello web del genitore con l'interfaccia ad albero (ADR-0044, passo 1), in `/genitore/`: albero dei figli, schede Riepilogo, Dispositivi, Regole, Posizione e Richieste, attività recenti. Pausa e tempo extra si decidono anche da qui. Verifica in due passaggi obbligatoria; la posizione si legge, e l'accesso si registra, solo nella sua scheda.

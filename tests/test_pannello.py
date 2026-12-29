@@ -160,3 +160,55 @@ def test_regole_solo_dei_propri_figli_e_solo_con_post():
     )
     _, c = _genitore("papa2")
     assert c.get(f"/genitore/figli/{figlio.pk}/regole/salva/").status_code == 405
+
+
+def test_app_e_siti_dal_pannello():
+    from datetime import date
+
+    from django.utils import timezone
+
+    from eduwisp_family.models import FamilyDevice
+
+    user, c = _genitore("papa")
+    figlio = services.create_child(user, "Miky")
+    figlio.birth_date = date(timezone.localdate().year - 12, 1, 1)
+    figlio.save()
+    d = FamilyDevice.objects.create(child=figlio, model="Tablet", secret_hash="x" * 64)
+    d.installed_apps = {"com.gioco": "Gioco", "com.chat": "Chat"}
+    d.blocked_apps = ["com.vecchia"]
+    d.save()
+    pagina = c.get(f"/genitore/figli/{figlio.pk}/app/").content.decode()
+    assert "Gioco" in pagina and "limite:com.chat" in pagina
+    r = c.post(
+        f"/genitore/dispositivi/{d.pk}/app/salva/",
+        {"bloccata": ["com.gioco", "com.estranea"], "limite:com.chat": "45"},
+    )
+    assert r.status_code == 302
+    d.refresh_from_db()
+    assert sorted(d.blocked_apps) == ["com.gioco", "com.vecchia"]  # la non installata resta
+    assert d.app_limits == {"com.chat": 45}
+    # Minuti non validi: niente cambia.
+    c.post(f"/genitore/dispositivi/{d.pk}/app/salva/", {"limite:com.chat": "tanti"})
+    d.refresh_from_db()
+    assert d.app_limits == {"com.chat": 45}
+    # Filtro dei siti.
+    assert "Categorie bloccate" in c.get(f"/genitore/figli/{figlio.pk}/siti/").content.decode()
+    c.post(
+        f"/genitore/figli/{figlio.pk}/siti/salva/",
+        {"categoria": ["adulti"], "consentiti": "wikipedia.org\n", "bloccati": "esempio.it"},
+    )
+    figlio.rules.refresh_from_db()
+    w = figlio.rules.web
+    assert w["consentiti"] == ["wikipedia.org"] and w["bloccati"] == ["esempio.it"]
+    assert w["categorie"]["adulti"] is True and w["categorie"]["azzardo"] is False
+
+
+def test_app_di_un_altro_genitore_non_si_toccano():
+    from eduwisp_family.models import FamilyDevice
+
+    altro, _ = _genitore("altro")
+    suo = services.create_child(altro, "Sara")
+    d = FamilyDevice.objects.create(child=suo, model="Tablet", secret_hash="y" * 64)
+    _, c = _genitore("papa")
+    assert c.post(f"/genitore/dispositivi/{d.pk}/app/salva/", {}).status_code == 404
+    assert c.post(f"/genitore/figli/{suo.pk}/siti/salva/", {}).status_code == 404

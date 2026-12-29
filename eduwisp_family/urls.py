@@ -24,6 +24,8 @@ urlpatterns = [
     path("genitore/figli/<int:pk>/", pannello.figlio, name="pannello_figlio"),
     path("genitore/figli/<int:pk>/pausa/", pannello.pausa, name="pannello_pausa"),
     path("genitore/figli/<int:pk>/regole/salva/", pannello.regole, name="pannello_regole"),
+    path("genitore/figli/<int:pk>/siti/salva/", pannello.siti, name="pannello_siti"),
+    path("genitore/dispositivi/<uuid:pk>/app/salva/", pannello.app, name="pannello_app"),
     path("genitore/figli/<int:pk>/<slug:scheda>/", pannello.figlio, name="pannello_scheda"),
     path("genitore/richieste/<int:pk>/", pannello.decidi, name="pannello_decidi"),
     # Telefono del figlio
