@@ -17,6 +17,7 @@ from django.db.models import Sum
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.translation import gettext
 from eduwisp_users import due_passaggi
 from eduwisp_users.auth import AppTokenAuthentication, SolaLettura, is_read_only_account
 from rest_framework import authentication, exceptions, permissions
@@ -396,7 +397,7 @@ def _data(value):
     try:
         return date.fromisoformat(value)
     except (TypeError, ValueError):
-        raise ValidationError("Data di nascita non valida (AAAA-MM-GG).") from None
+        raise ValidationError(gettext("Data di nascita non valida (AAAA-MM-GG).")) from None
 
 
 class Figli(ParentView):
@@ -509,7 +510,7 @@ class Numero(ParentView):
 class NuovaApp(ParentView):
     def post(self, request, pk):
         if "minuti" not in request.data:
-            raise ValidationError("Minuti: 0 per bloccare, null per lasciarla libera.")
+            raise ValidationError(gettext("Minuti: 0 per bloccare, null per lasciarla libera."))
         child = self.child(pk)
         device = None
         if request.data.get("dispositivo"):

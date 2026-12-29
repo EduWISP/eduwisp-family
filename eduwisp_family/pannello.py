@@ -18,6 +18,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.translation import gettext, gettext_lazy
 from django.views.decorators.http import require_POST
 from eduwisp_users import due_passaggi
 from eduwisp_users.auth import is_read_only_account
@@ -36,13 +37,13 @@ from .models import (
 from .views import _figlio
 
 SCHEDE = [
-    ("riepilogo", "Riepilogo"),
-    ("dispositivi", "Dispositivi"),
-    ("regole", "Regole"),
-    ("app", "App"),
-    ("siti", "Siti"),
-    ("posizione", "Posizione"),
-    ("richieste", "Richieste"),
+    ("riepilogo", gettext_lazy("Riepilogo")),
+    ("dispositivi", gettext_lazy("Dispositivi")),
+    ("regole", gettext_lazy("Regole")),
+    ("app", gettext_lazy("App")),
+    ("siti", gettext_lazy("Siti")),
+    ("posizione", gettext_lazy("Posizione")),
+    ("richieste", gettext_lazy("Richieste")),
 ]
 PAUSE = [15, 30, 60, 120]
 
@@ -166,7 +167,7 @@ def pausa(request, pk):
     try:
         services.pause(child, int(request.POST.get("minuti", "")))
     except (ValueError, ValidationError):
-        messages.error(request, "Durata della pausa non valida.")
+        messages.error(request, gettext("Durata della pausa non valida."))
     return redirect("eduwisp_family:pannello_scheda", pk=child.pk, scheda="riepilogo")
 
 
@@ -175,7 +176,9 @@ def _minuti(valore):
     if not valore:
         return None
     if not valore.isdigit():
-        raise ValidationError("Tempo al giorno: scrivi i minuti, o lascia vuoto per nessun limite.")
+        raise ValidationError(
+            gettext("Tempo al giorno: scrivi i minuti, o lascia vuoto per nessun limite.")
+        )
     return int(valore)
 
 
@@ -240,7 +243,9 @@ def app(request, pk):
             v = request.POST.get("limite:" + p, "").strip()
             if v:
                 if not v.isdigit():
-                    raise ValidationError("Limiti per app: scrivi i minuti, o lascia vuoto.")
+                    raise ValidationError(
+                        gettext("Limiti per app: scrivi i minuti, o lascia vuoto.")
+                    )
                 limiti[p] = int(v)
         services.set_device(request.user, device, {"app_bloccate": bloccate, "limiti_app": limiti})
     except ValidationError as e:

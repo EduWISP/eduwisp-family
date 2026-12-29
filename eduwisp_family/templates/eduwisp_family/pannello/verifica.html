@@ -1,8 +1,9 @@
 {% extends "eduwisp_family/pagina.html" %}
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{% block title %}Verifica in due passaggi{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Verifica in due passaggi" %}{% endblock %}
 {% block content %}
-<h1>Serve la verifica in due passaggi</h1>
-<p>Posizione e uso del telefono di un minore sono dati delicati: per vederli attiva prima la verifica in due passaggi.</p>
-<p><a href="{% url 'eduwisp_users:sicurezza' %}">Attivala ora</a></p>
+<h1>{% translate "Serve la verifica in due passaggi" %}</h1>
+<p>{% translate "Posizione e uso del telefono di un minore sono dati delicati: per vederli attiva prima la verifica in due passaggi." %}</p>
+<p><a href="{% url 'eduwisp_users:sicurezza' %}">{% translate "Attivala ora" %}</a></p>
 {% endblock %}

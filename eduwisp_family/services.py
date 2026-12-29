@@ -10,6 +10,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F, Sum
 from django.utils import timezone
+from django.utils.translation import gettext
 from eduwisp_users.secrets import check_secret, hash_secret, new_secret
 
 from . import filtro_web
@@ -89,7 +90,7 @@ def child_for(user, pk):
 def create_child(user, name, birth_date=None):
     name = (name or "").strip()
     if not name:
-        raise ValidationError("Il nome è obbligatorio.")
+        raise ValidationError(gettext("Il nome è obbligatorio."))
     child = Child.objects.create(name=name[:60], birth_date=birth_date)
     ChildGuardian.objects.create(child=child, user=user, role=_ruolo_di(user))
     Rules.objects.create(child=child)
@@ -141,7 +142,7 @@ def _nome_familiare(user, child):
 def set_role(user, ruolo):
     """«Sono il papà / la mamma…»: vale per tutti i figli che il familiare segue."""
     if ruolo not in ("", *GuardianRole.values):
-        raise ValidationError("ruolo: valore non valido.")
+        raise ValidationError(gettext("ruolo: valore non valido."))
     legami = ChildGuardian.objects.filter(user=user)
     legami.update(role=ruolo)
     # Il nome con il ruolo compare anche sul dispositivo del figlio.
@@ -177,10 +178,10 @@ def accept_invite(user, codice, now=None):
         .first()
     )
     if invito is None:
-        raise PermissionDenied("Codice non valido o scaduto.")
+        raise PermissionDenied(gettext("Codice non valido o scaduto."))
     child = invito.child
     if ChildGuardian.objects.filter(child=child, user=user).exists():
-        raise ValidationError(f"Segui già {child.name}.")
+        raise ValidationError(gettext("Segui già %(nome)s.") % {"nome": child.name})
     invito.used_at, invito.used_by = now, user
     invito.save(update_fields=["used_at", "used_by"])
     g = ChildGuardian.objects.create(child=child, user=user, role=_ruolo_di(user))
@@ -212,7 +213,9 @@ def _app_list(value, campo):
     if not isinstance(value, list) or not all(
         isinstance(v, str) and 0 < len(v) <= 255 for v in value
     ):
-        raise ValidationError(f"{campo}: serve un elenco di identificativi di app.")
+        raise ValidationError(
+            gettext("%(campo)s: serve un elenco di identificativi di app.") % {"campo": campo}
+        )
     return sorted(set(value))[:500]
 
 
@@ -222,7 +225,9 @@ def _ora(value, campo):
     try:
         return time.fromisoformat(value)
     except (TypeError, ValueError):
-        raise ValidationError(f"{campo}: ora non valida (HH:MM).") from None
+        raise ValidationError(
+            gettext("%(campo)s: ora non valida (HH:MM).") % {"campo": campo}
+        ) from None
 
 
 # Regole delle app: per dispositivo (FamilyDevice), con un modello nelle regole del figlio.
@@ -250,29 +255,29 @@ CAMPI_NOTTE = ["bedtime_start", "bedtime_end"]
 def _imposta_app(obj, data):
     """Regole delle app su un dispositivo o sul modello del figlio; solo i campi presenti."""
     if "app_bloccate" in data:
-        obj.blocked_apps = _app_list(data["app_bloccate"], "App bloccate")
+        obj.blocked_apps = _app_list(data["app_bloccate"], gettext("App bloccate"))
     if "solo_scelte" in data:
         if not isinstance(data["solo_scelte"], bool):
-            raise ValidationError("Solo le app scelte: vero o falso.")
+            raise ValidationError(gettext("Solo le app scelte: vero o falso."))
         obj.only_chosen = data["solo_scelte"]
     if "approva_nuove" in data:
         if not isinstance(data["approva_nuove"], bool):
-            raise ValidationError("Approva le app nuove: vero o falso.")
+            raise ValidationError(gettext("Approva le app nuove: vero o falso."))
         if isinstance(obj, FamilyDevice) and data["approva_nuove"] and not obj.approve_new:
             # Riaccendendola, le app arrivate nel frattempo non si bloccano tutte insieme.
             obj.approved_apps = sorted(set(obj.approved_apps) | set(obj.installed_apps))[:2000]
         obj.approve_new = data["approva_nuove"]
     if "app_scelte" in data:
-        obj.chosen_apps = _app_list(data["app_scelte"], "App scelte")
+        obj.chosen_apps = _app_list(data["app_scelte"], gettext("App scelte"))
     if "sempre_consentite" in data:
-        obj.always_allowed = _app_list(data["sempre_consentite"], "App sempre consentite")
+        obj.always_allowed = _app_list(data["sempre_consentite"], gettext("App sempre consentite"))
     if "limiti_app" in data:
         limiti = data["limiti_app"]
         if not isinstance(limiti, dict) or not all(
             isinstance(k, str) and isinstance(v, int) and 0 <= v <= 24 * 60
             for k, v in limiti.items()
         ):
-            raise ValidationError("Limiti per app: identificativo → minuti tra 0 e 1440.")
+            raise ValidationError(gettext("Limiti per app: identificativo → minuti tra 0 e 1440."))
         obj.app_limits = dict(sorted(limiti.items())[:200])
 
 
@@ -283,20 +288,24 @@ def set_rules(child, data):
     if "limite_giornaliero" in data:
         v = data["limite_giornaliero"]
         if v is not None and (not isinstance(v, int) or not 0 <= v <= 24 * 60):
-            raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
+            raise ValidationError(
+                gettext("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
+            )
         r.daily_limit_minutes = v
     if "notte_dalle" in data:
-        r.bedtime_start = _ora(data["notte_dalle"], "Blocco notturno")
+        r.bedtime_start = _ora(data["notte_dalle"], gettext("Blocco notturno"))
     if "notte_fino" in data:
-        r.bedtime_end = _ora(data["notte_fino"], "Blocco notturno")
+        r.bedtime_end = _ora(data["notte_fino"], gettext("Blocco notturno"))
     if (r.bedtime_start is None) != (r.bedtime_end is None):
-        raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
+        raise ValidationError(gettext("Blocco notturno: servono sia l'inizio sia la fine."))
     notte = "notte_dalle" in data or "notte_fino" in data
     if "blocca_chiamate" in data:
         if not isinstance(data["blocca_chiamate"], bool):
-            raise ValidationError("Blocca le chiamate: vero o falso.")
+            raise ValidationError(gettext("Blocca le chiamate: vero o falso."))
         if data["blocca_chiamate"] and not numbers_for_child(child):
-            raise ValidationError("Prima aggiungi almeno un numero che può sempre chiamare.")
+            raise ValidationError(
+                gettext("Prima aggiungi almeno un numero che può sempre chiamare.")
+            )
         r.block_calls = data["blocca_chiamate"]
     app = {k: data[k] for k in APP_CHIAVI if k in data}
     if app:
@@ -323,7 +332,7 @@ def set_pin(child, impronta):
     """PIN scelto dal familiare nella sua app: qui arriva solo l'impronta, mai il PIN."""
     m = PIN_IMPRONTA.fullmatch(impronta) if isinstance(impronta, str) else None
     if m is None or not PIN_GIRI[0] <= int(m[1]) <= PIN_GIRI[1]:
-        raise ValidationError("PIN non valido.")
+        raise ValidationError(gettext("PIN non valido."))
     with transaction.atomic():
         r = Rules.objects.select_for_update().get(child=child)
         r.scrivi_pin(impronta)
@@ -336,7 +345,7 @@ def pause(child, minutes, now=None):
     """Blocco temporaneo immediato; 0 lo toglie."""
     now = now or timezone.now()
     if not isinstance(minutes, int) or minutes < 0:
-        raise ValidationError("Minuti non validi.")
+        raise ValidationError(gettext("Minuti non validi."))
     durata = min(timedelta(minutes=minutes), PAUSA_MASSIMA)
     r = child.rules
     r.pause_until = now + durata if minutes else None
@@ -366,13 +375,13 @@ def _inizio_extra(child, package, now):
 
 def _minuti_extra(minutes):
     if type(minutes) is not int or not 0 < minutes <= EXTRA_MASSIMO:
-        raise ValidationError(f"Minuti tra 1 e {EXTRA_MASSIMO}.")
+        raise ValidationError(gettext("Minuti tra 1 e %(n)s.") % {"n": EXTRA_MASSIMO})
     return minutes
 
 
 def _app(package, name):
     if not isinstance(package or "", str) or len(package or "") > 255:
-        raise ValidationError("App non valida.")
+        raise ValidationError(gettext("App non valida."))
     return {"package": package or "", "app_name": str(name or "")[:100] if package else ""}
 
 
@@ -410,7 +419,7 @@ def follow_now(user, device, now=None):
     now = now or timezone.now()
     child_for(user, device.child_id)
     if not device.location_allowed(timezone.localdate(now)):
-        raise ValidationError("La posizione di questo dispositivo è spenta.")
+        raise ValidationError(gettext("La posizione di questo dispositivo è spenta."))
     device.live_until = now + DAL_VIVO
     device.save(update_fields=["live_until"])
     record_location_view(user, device.child, now)
@@ -430,17 +439,17 @@ def add_place(child, data):
     """Luogo salvato: nome, coordinate e raggio in metri (da 50 a 1000)."""
     nome = data.get("nome")
     if not isinstance(nome, str) or not nome.strip():
-        raise ValidationError("Il nome del luogo è obbligatorio.")
+        raise ValidationError(gettext("Il nome del luogo è obbligatorio."))
     try:
         lat, lon = float(data["lat"]), float(data["lon"])
         raggio = int(data.get("raggio", 150))
     except (KeyError, TypeError, ValueError, OverflowError):
-        raise ValidationError("Luogo: lat, lon e raggio numerici.") from None
+        raise ValidationError(gettext("Luogo: lat, lon e raggio numerici.")) from None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 50 <= raggio <= 1000):
-        raise ValidationError("Luogo fuori scala.")
+        raise ValidationError(gettext("Luogo fuori scala."))
     Child.objects.select_for_update().get(pk=child.pk)
     if child.places.count() >= LUOGHI_MASSIMO:
-        raise ValidationError(f"Al massimo {LUOGHI_MASSIMO} luoghi.")
+        raise ValidationError(gettext("Al massimo %(n)s luoghi.") % {"n": LUOGHI_MASSIMO})
     luogo = Place(child=child)
     luogo.scrivi({"nome": nome.strip()[:40], "lat": lat, "lon": lon, "raggio": raggio})
     luogo.save()
@@ -461,7 +470,7 @@ def _numero(valore):
     """Solo cifre, con un «+» iniziale facoltativo: spazi e trattini si tolgono."""
     pulito = re.sub(r"[\s().\-/]", "", valore) if isinstance(valore, str) else ""
     if not re.fullmatch(r"\+?[0-9]{3,15}", pulito):
-        raise ValidationError("Numero di telefono non valido.")
+        raise ValidationError(gettext("Numero di telefono non valido."))
     return pulito
 
 
@@ -499,16 +508,16 @@ def add_number(user, data):
     """Aggiunge un numero alla rubrica di famiglia: vale per tutti i figli che l'utente segue."""
     nome = data.get("nome")
     if not isinstance(nome, str) or not nome.strip():
-        raise ValidationError("Il nome è obbligatorio.")
+        raise ValidationError(gettext("Il nome è obbligatorio."))
     numero = _numero(data.get("numero"))
     figli = list(children_for(user))
     for child in figli:  # uno alla volta, come le altre modifiche delle regole
         Rules.objects.select_for_update().filter(child=child).first()
     presenti = [n.leggi()["numero"] for n in family_numbers(user)]
     if numero in presenti:
-        raise ValidationError("Questo numero c'è già.")
+        raise ValidationError(gettext("Questo numero c'è già."))
     if len(presenti) >= NUMERI_MASSIMO:
-        raise ValidationError(f"Al massimo {NUMERI_MASSIMO} numeri.")
+        raise ValidationError(gettext("Al massimo %(n)s numeri.") % {"n": NUMERI_MASSIMO})
     voce = FamilyNumber(owner=user)
     voce.scrivi({"nome": nome.strip()[:40], "numero": numero})
     voce.save()
@@ -533,7 +542,8 @@ def remove_number(user, voce):
         r = Rules.objects.select_for_update().filter(child=child).first()
         if r and r.block_calls and not [n for n in numbers_for_child(child) if n["id"] != voce.pk]:
             raise ValidationError(
-                f"È l'ultimo numero di {child.name}: prima togli il blocco delle chiamate."
+                gettext("È l'ultimo numero di %(nome)s: prima togli il blocco delle chiamate.")
+                % {"nome": child.name}
             )
     voce.delete()
     for child in figli:
@@ -549,12 +559,14 @@ def set_device(user, device, data):
     child_for(user, device.child_id)
     if "posizione" in data:
         if not isinstance(data["posizione"], bool):
-            raise ValidationError("Posizione: vero o falso.")
+            raise ValidationError(gettext("Posizione: vero o falso."))
         device.location_enabled = data["posizione"]
     if "limite_giornaliero" in data:
         v = data["limite_giornaliero"]
         if v is not None and (type(v) is not int or not 0 <= v <= 24 * 60):
-            raise ValidationError("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
+            raise ValidationError(
+                gettext("Limite giornaliero: minuti tra 0 e 1440, oppure nessuno.")
+            )
         device.daily_limit_minutes = v
     campi = ["location_enabled", "daily_limit_minutes"]
     if "spegni" in data:
@@ -562,19 +574,19 @@ def set_device(user, device, data):
         if minuti is None:
             device.shutdown_at = None  # annullato
         elif device.kind != DeviceKind.COMPUTER:
-            raise ValidationError("Si può spegnere solo un computer.")
+            raise ValidationError(gettext("Si può spegnere solo un computer."))
         elif type(minuti) is not int or not SPEGNI_MINUTI[0] <= minuti <= SPEGNI_MINUTI[1]:
-            raise ValidationError("Spegnimento: tra 1 e 30 minuti.")
+            raise ValidationError(gettext("Spegnimento: tra 1 e 30 minuti."))
         else:
             device.shutdown_at = timezone.now() + timedelta(minutes=minuti)
         campi.append("shutdown_at")
     if "notte_dalle" in data or "notte_fino" in data:
         if "notte_dalle" in data:
-            device.bedtime_start = _ora(data["notte_dalle"], "Blocco notturno")
+            device.bedtime_start = _ora(data["notte_dalle"], gettext("Blocco notturno"))
         if "notte_fino" in data:
-            device.bedtime_end = _ora(data["notte_fino"], "Blocco notturno")
+            device.bedtime_end = _ora(data["notte_fino"], gettext("Blocco notturno"))
         if (device.bedtime_start is None) != (device.bedtime_end is None):
-            raise ValidationError("Blocco notturno: servono sia l'inizio sia la fine.")
+            raise ValidationError(gettext("Blocco notturno: servono sia l'inizio sia la fine."))
         campi += CAMPI_NOTTE
     app = {k: data[k] for k in APP_CHIAVI if k in data}
     if app:
@@ -598,7 +610,7 @@ def decide_extra(user, richiesta, approve, now=None):
     Rules.objects.select_for_update().get(child_id=richiesta.child_id)
     richiesta.refresh_from_db()
     if richiesta.status != RequestStatus.IN_ATTESA:
-        raise ValidationError("La richiesta è già stata decisa.")
+        raise ValidationError(gettext("La richiesta è già stata decisa."))
     child_for(user, richiesta.child_id)
     richiesta.status = RequestStatus.APPROVATA if approve else RequestStatus.RESPINTA
     richiesta.decided_by = user
@@ -639,7 +651,7 @@ def pair(codice, model="", app_version="", kind="", now=None):
         .first()
     )
     if pc is None:
-        raise PermissionDenied("Codice non valido o scaduto.")
+        raise PermissionDenied(gettext("Codice non valido o scaduto."))
     pc.used_at = now
     pc.save(update_fields=["used_at"])
     segreto = new_secret()
@@ -751,14 +763,14 @@ def rules_for_device(device, now=None):
 
 def _app_installate(value):
     if not isinstance(value, list):
-        raise ValidationError("app: elenco non valido.")
+        raise ValidationError(gettext("app: elenco non valido."))
     app = {}
     for voce in value[:500]:
         try:
             pacchetto = str(voce["pacchetto"])
             app[pacchetto[:255]] = str(voce.get("nome") or pacchetto)[:100]
         except (KeyError, TypeError, AttributeError):
-            raise ValidationError("app: pacchetto e nome.") from None
+            raise ValidationError(gettext("app: pacchetto e nome.")) from None
     return app
 
 
@@ -806,16 +818,16 @@ def decide_new_app(child, package, minutes, device=None):
     Restituisce il (primo) dispositivo cambiato.
     """
     if not isinstance(package, str) or not 0 < len(package) <= 255:
-        raise ValidationError("App non valida.")
+        raise ValidationError(gettext("App non valida."))
     if minutes is not None and (type(minutes) is not int or not 0 <= minutes <= 24 * 60):
-        raise ValidationError("Minuti tra 0 e 1440, oppure nessuno.")
+        raise ValidationError(gettext("Minuti tra 0 e 1440, oppure nessuno."))
     seguiti = FamilyDevice.objects.select_for_update().filter(child=child, released_at__isnull=True)
     if device is not None:
         dispositivi = [seguiti.get(pk=device.pk)]
     else:
         dispositivi = [d for d in seguiti.order_by("paired_at") if package in d.installed_apps]
         if not dispositivi:
-            raise ValidationError("App non presente sui dispositivi del figlio.")
+            raise ValidationError(gettext("App non presente sui dispositivi del figlio."))
     for d in dispositivi:
         d.approved_apps = sorted(set(d.approved_apps) | {package})
         d.blocked_apps = sorted(
@@ -910,7 +922,7 @@ def report(device, data, now=None):
     precedenti = device.protections or {}
     protezioni = data.get("protezioni") or {}
     if not isinstance(protezioni, dict):
-        raise ValidationError("protezioni: oggetto non valido.")
+        raise ValidationError(gettext("protezioni: oggetto non valido."))
     attuali = {
         k: bool(protezioni.get(k))
         for k in PROTEZIONI
@@ -922,7 +934,7 @@ def report(device, data, now=None):
         _alert(device, AlertKind.PROTEZIONE, ", ".join(spente))
     chiamate = data.get("chiamate", device.calls_state)
     if chiamate not in ("", *CallsState.values):
-        raise ValidationError("chiamate: stato non valido.")
+        raise ValidationError(gettext("chiamate: stato non valido."))
     if (
         device.calls_state == CallsState.PRONTO
         and chiamate == CallsState.DA_ATTIVARE
@@ -939,7 +951,7 @@ def report(device, data, now=None):
     if "funzioni" in data:
         funzioni = data["funzioni"]
         if not isinstance(funzioni, list):
-            raise ValidationError("funzioni: elenco non valido.")
+            raise ValidationError(gettext("funzioni: elenco non valido."))
         note = set(filtro_web.FUNZIONI.values())
         device.features = sorted({str(f) for f in funzioni[:20]} & note)
     # Il PC si è spento ed è stato riacceso: lo spegnimento chiesto è fatto.
@@ -971,9 +983,9 @@ def report(device, data, now=None):
             precisione = posizione.get("precisione")
             precisione = int(precisione) if precisione is not None else None
         except (KeyError, TypeError, ValueError):
-            raise ValidationError("posizione: lat e lon numerici.") from None
+            raise ValidationError(gettext("posizione: lat e lon numerici.")) from None
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            raise ValidationError("posizione fuori scala.")
+            raise ValidationError(gettext("posizione fuori scala."))
         LastLocation.scrivi(device, lat, lon, precisione, now)
     elif not device.location_allowed(oggi):
         LastLocation.objects.filter(device=device).delete()
@@ -983,13 +995,13 @@ def report(device, data, now=None):
 
     uso = data.get("uso") or []
     if not isinstance(uso, list):
-        raise ValidationError("uso: elenco non valido.")
+        raise ValidationError(gettext("uso: elenco non valido."))
     for voce in uso[:300]:
         try:
             pacchetto = str(voce["pacchetto"])[:255]
             secondi = max(0, min(int(voce["secondi"]), 24 * 3600))
         except (KeyError, TypeError, ValueError):
-            raise ValidationError("uso: pacchetto e secondi.") from None
+            raise ValidationError(gettext("uso: pacchetto e secondi.")) from None
         UsageDay.objects.update_or_create(
             device=device,
             day=oggi,
@@ -1004,7 +1016,7 @@ def request_extra(device, minutes, note="", package="", name="", now=None):
     app = _app(package, name)
     in_attesa = ExtraTimeRequest.objects.filter(child=device.child, status=RequestStatus.IN_ATTESA)
     if in_attesa.filter(package=app["package"]).exists() or in_attesa.count() >= 10:
-        raise ValidationError("C'è già una richiesta in attesa.")
+        raise ValidationError(gettext("C'è già una richiesta in attesa."))
     r = ExtraTimeRequest.objects.create(
         child=device.child, device=device, minutes=minutes, note=(note or "")[:200], **app
     )
@@ -1025,7 +1037,7 @@ def request_removal(device, now=None):
 def set_location_consent(device, consent, now=None):
     """Solo il ragazzo maggiorenne sceglie, dal suo telefono."""
     if not device.child.is_adult(timezone.localdate(now or timezone.now())):
-        raise PermissionDenied("La scelta è solo dai 18 anni.")
+        raise PermissionDenied(gettext("La scelta è solo dai 18 anni."))
     device.location_consent = bool(consent)
     device.save(update_fields=["location_consent"])
     if not consent:
@@ -1084,9 +1096,9 @@ def _posizione(valore):
         acc = valore.get("accuracy")
         acc = None if acc is None else max(0.0, float(acc))
     except (KeyError, TypeError, ValueError):
-        raise ValidationError("posizione: valori non validi.") from None
+        raise ValidationError(gettext("posizione: valori non validi.")) from None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValidationError("posizione: fuori dai limiti.")
+        raise ValidationError(gettext("posizione: fuori dai limiti."))
     return {"lat": lat, "lon": lon, "accuracy": acc}
 
 
@@ -1098,18 +1110,18 @@ def request_help(device, tipo, testo="", luogo="", da_quando="", posizione=None,
     """
     now = now or timezone.now()
     if tipo not in HelpKind.values:
-        raise ValidationError("tipo: non valido.")
+        raise ValidationError(gettext("tipo: non valido."))
     luogo = str(luogo or "")
     if luogo not in AIUTO_LUOGHI:
-        raise ValidationError("luogo: non valido.")
+        raise ValidationError(gettext("luogo: non valido."))
     if tipo != HelpKind.PERICOLO and posizione:
-        raise ValidationError("posizione: solo per «sono in pericolo».")
+        raise ValidationError(gettext("posizione: solo per «sono in pericolo»."))
     child = device.child
     if (
         HelpRequest.objects.filter(child=child, created_at__gt=now - timedelta(days=1)).count()
         >= AIUTO_AL_GIORNO
     ):
-        raise ValidationError("Troppe richieste oggi: chiama il 112 o il 19696.")
+        raise ValidationError(gettext("Troppe richieste oggi: chiama il 112 o il 19696."))
     r = HelpRequest(child=child, device=device, kind=tipo)
     r.scrivi(
         {
@@ -1245,14 +1257,16 @@ def set_web(child, data):
     """Il genitore cambia categorie e siti. Solo i campi presenti in [data]."""
     r = Rules.objects.select_for_update().get(child=child)
     if filtro_web.fascia(child.birth_date, timezone.localdate()) == "adulto":
-        raise ValidationError("Da maggiorenne il filtro web lo decide il ragazzo.")
+        raise ValidationError(gettext("Da maggiorenne il filtro web lo decide il ragazzo."))
     web = r.web
     if "categorie" in data:
         categorie = data["categorie"]
         if not isinstance(categorie, dict) or any(
             c not in filtro_web.CATEGORIE or not isinstance(v, bool) for c, v in categorie.items()
         ):
-            raise ValidationError("Categorie: {categoria: vero per bloccarla, falso per aprirla}.")
+            raise ValidationError(
+                gettext("Categorie: {categoria: vero per bloccarla, falso per aprirla}.")
+            )
         web["categorie"] = categorie
     if "consentiti" in data:
         web["consentiti"] = _siti(data["consentiti"], "Siti consentiti")
@@ -1260,7 +1274,10 @@ def set_web(child, data):
         web["bloccati"] = _siti(data["bloccati"], "Siti bloccati")
     doppi = set(web["consentiti"]) & set(web["bloccati"])
     if doppi:
-        raise ValidationError(f"Un sito non può essere sia consentito sia bloccato: {min(doppi)}.")
+        raise ValidationError(
+            gettext("Un sito non può essere sia consentito sia bloccato: %(sito)s.")
+            % {"sito": min(doppi)}
+        )
     r.web = web
     r.version += 1
     r.save(update_fields=["web_encrypted", "version", "updated_at"])
@@ -1272,7 +1289,7 @@ def set_web_adult(device, resta, now=None):
     now = now or timezone.now()
     child = device.child
     if filtro_web.fascia(child.birth_date, timezone.localdate(now)) != "adulto":
-        raise PermissionDenied("Fino a 18 anni il filtro web lo decidono i familiari.")
+        raise PermissionDenied(gettext("Fino a 18 anni il filtro web lo decidono i familiari."))
     r = Rules.objects.select_for_update().get(child=child)
     web = r.web
     web["resta_da_adulto"] = bool(resta)
@@ -1289,9 +1306,9 @@ def record_web_attempt(device, sito, categoria, now=None):
     try:
         sito = filtro_web.nome_sito(sito)
     except ValueError:
-        raise ValidationError("sito: nome non valido.") from None
+        raise ValidationError(gettext("sito: nome non valido.")) from None
     if categoria not in (*filtro_web.CATEGORIE, filtro_web.DOH, "genitore"):
-        raise ValidationError("categoria: non valida.")
+        raise ValidationError(gettext("categoria: non valida."))
     child = device.child
     if categoria in filtro_web.SILENZIOSE:
         return False  # pubblicità e simili: nessun dato raccolto, nessun avviso
@@ -1318,13 +1335,13 @@ def request_web_unblock(device, sito, nota=""):
     try:
         sito = filtro_web.nome_sito(sito)
     except ValueError:
-        raise ValidationError("sito: nome non valido.") from None
+        raise ValidationError(gettext("sito: nome non valido.")) from None
     child = device.child
     in_attesa = WebUnblockRequest.objects.filter(child=child, status=RequestStatus.IN_ATTESA)
     if in_attesa.count() >= WEB_RICHIESTE_MASSIMO or any(
         r.leggi()["sito"] == sito for r in in_attesa
     ):
-        raise ValidationError("C'è già una richiesta in attesa.")
+        raise ValidationError(gettext("C'è già una richiesta in attesa."))
     r = WebUnblockRequest(child=child, device=device)
     r.scrivi({"sito": sito, "nota": str(nota or "")[:200]})
     r.save()
@@ -1338,7 +1355,7 @@ def decide_web_request(user, richiesta, approve, now=None):
     r = Rules.objects.select_for_update().get(child_id=richiesta.child_id)
     richiesta.refresh_from_db()
     if richiesta.status != RequestStatus.IN_ATTESA:
-        raise ValidationError("La richiesta è già stata decisa.")
+        raise ValidationError(gettext("La richiesta è già stata decisa."))
     child_for(user, richiesta.child_id)
     richiesta.status = RequestStatus.APPROVATA if approve else RequestStatus.RESPINTA
     richiesta.decided_by = user
@@ -1350,7 +1367,7 @@ def decide_web_request(user, richiesta, approve, now=None):
         web["bloccati"] = [s for s in web["bloccati"] if s != sito]
         if sito not in web["consentiti"]:
             if len(web["consentiti"]) >= filtro_web.SITI_MASSIMO:
-                raise ValidationError("Troppi siti consentiti: togline qualcuno.")
+                raise ValidationError(gettext("Troppi siti consentiti: togline qualcuno."))
             web["consentiti"].append(sito)
         r.web = web
         r.version += 1

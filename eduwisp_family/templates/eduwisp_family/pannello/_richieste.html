@@ -1,24 +1,25 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% load i18n %}
 {% load pannello %}
 <table>
-  <thead><tr><th>Quando</th><th>Cosa chiede</th><th>Nota</th><th>Stato</th></tr></thead>
+  <thead><tr><th>{% translate "Quando" %}</th><th>{% translate "Cosa chiede" %}</th><th>{% translate "Nota" %}</th><th>{% translate "Stato" %}</th></tr></thead>
   <tbody>
   {% for r in dati.richieste %}
     <tr>
       <td>{{ r.il|quando }}</td>
-      <td>{{ r.minuti }} minuti{% if r.nome %} per {{ r.nome }}{% endif %}</td>
+      <td>{% if r.nome %}{% blocktranslate with minuti=r.minuti nome=r.nome %}{{ minuti }} minuti per {{ nome }}{% endblocktranslate %}{% else %}{% blocktranslate with minuti=r.minuti %}{{ minuti }} minuti{% endblocktranslate %}{% endif %}</td>
       <td>{{ r.nota|default:"—" }}</td>
       <td>{% if r.stato == "pending" %}
-            {% if sola_lettura %}<span class="stato arancio">In attesa</span>{% else %}
+            {% if sola_lettura %}<span class="stato arancio">{% translate "In attesa" %}</span>{% else %}
             <form method="post" action="{% url 'eduwisp_family:pannello_decidi' r.id %}" class="in-riga">{% csrf_token %}
-              <button name="approva" value="1">Concedi</button>
-              <button name="approva" value="0" class="secondario">Rifiuta</button>
+              <button name="approva" value="1">{% translate "Concedi" %}</button>
+              <button name="approva" value="0" class="secondario">{% translate "Rifiuta" %}</button>
             </form>{% endif %}
-          {% elif r.stato == "approved" %}<span class="stato verde">Concessa</span>
-          {% else %}<span class="stato rosso">Rifiutata</span>{% endif %}</td>
+          {% elif r.stato == "approved" %}<span class="stato verde">{% translate "Concessa" %}</span>
+          {% else %}<span class="stato rosso">{% translate "Rifiutata" %}</span>{% endif %}</td>
     </tr>
   {% empty %}
-    <tr><td colspan="4">Nessuna richiesta.</td></tr>
+    <tr><td colspan="4">{% translate "Nessuna richiesta." %}</td></tr>
   {% endfor %}
   </tbody>
 </table>

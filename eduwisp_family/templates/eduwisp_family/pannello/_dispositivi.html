@@ -1,32 +1,33 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% load i18n %}
 {% load pannello %}
 <table>
-  <thead><tr><th>Dispositivo</th><th>Stato</th><th>Ultimo contatto</th><th>Versione app</th><th>Limite al giorno</th></tr></thead>
+  <thead><tr><th>{% translate "Dispositivo" %}</th><th>{% translate "Stato" %}</th><th>{% translate "Ultimo contatto" %}</th><th>{% translate "Versione app" %}</th><th>{% translate "Limite al giorno" %}</th></tr></thead>
   <tbody>
   {% for t in dati.telefoni %}
     <tr>
       <td>{{ t.modello }}</td>
-      <td>{% if t.non_risponde %}<span class="stato arancio">Non risponde</span>
-          {% elif t.protetto %}<span class="stato verde">Protetto</span>
-          {% else %}<span class="stato rosso">Protezioni spente</span>{% endif %}
-          {% if t.rimozione_chiesta %}<span class="stato arancio">Chiede la rimozione</span>{% endif %}
-          {% if t.aggiornamento_disponibile %}<span class="stato arancio">Aggiornamento disponibile</span>{% endif %}</td>
+      <td>{% if t.non_risponde %}<span class="stato arancio">{% translate "Non risponde" %}</span>
+          {% elif t.protetto %}<span class="stato verde">{% translate "Protetto" %}</span>
+          {% else %}<span class="stato rosso">{% translate "Protezioni spente" %}</span>{% endif %}
+          {% if t.rimozione_chiesta %}<span class="stato arancio">{% translate "Chiede la rimozione" %}</span>{% endif %}
+          {% if t.aggiornamento_disponibile %}<span class="stato arancio">{% translate "Aggiornamento disponibile" %}</span>{% endif %}</td>
       <td>{{ t.ultimo_contatto|quando|default:"mai" }}</td>
       <td>{{ t.versione|default:"—" }}</td>
-      <td>{% if t.limite_giornaliero %}{{ t.limite_giornaliero }} min{% else %}nessuno{% endif %}</td>
+      <td>{% if t.limite_giornaliero %}{% blocktranslate with n=t.limite_giornaliero %}{{ n }} min{% endblocktranslate %}{% else %}{% translate "nessuno" %}{% endif %}</td>
     </tr>
   {% empty %}
-    <tr><td colspan="5">Nessun dispositivo collegato. Collegalo con il codice dall'app Genitore.</td></tr>
+    <tr><td colspan="5">{% translate "Nessun dispositivo collegato. Collegalo con il codice dall'app Genitore." %}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 {% if codice %}
 <div class="riquadro" role="status">
-  <p>Codice per collegare il dispositivo: <strong class="codice">{{ codice }}</strong></p>
-  <p class="nota">Scrivilo nell'app del figlio entro {{ valido_minuti }} minuti. Non viene mostrato di nuovo.</p>
+  <p>{% translate "Codice per collegare il dispositivo:" %} <strong class="codice">{{ codice }}</strong></p>
+  <p class="nota">{% blocktranslate %}Scrivilo nell'app del figlio entro {{ valido_minuti }} minuti. Non viene mostrato di nuovo.{% endblocktranslate %}</p>
 </div>
 {% elif not sola_lettura %}
 <form method="post" action="{% url 'eduwisp_family:pannello_codice' figlio.pk %}">{% csrf_token %}
-  <p><button>Collega un nuovo dispositivo</button></p>
+  <p><button>{% translate "Collega un nuovo dispositivo" %}</button></p>
 </form>
 {% endif %}

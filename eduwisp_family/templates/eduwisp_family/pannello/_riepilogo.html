@@ -1,30 +1,31 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{% load i18n %}
 {% load pannello %}
 <div class="riquadri">
-  <div class="riquadro"><span class="numero">{{ dati.telefoni|length }}</span> dispositivi</div>
-  <div class="riquadro"><span class="numero">{{ dati.avvisi_da_leggere }}</span> avvisi da leggere</div>
-  <div class="riquadro"><span class="numero">{{ dati.richieste_in_attesa }}</span> richieste in attesa</div>
-  <div class="riquadro"><span class="numero">{{ dati.tempo_extra_oggi }}</span> minuti extra oggi</div>
+  <div class="riquadro"><span class="numero">{{ dati.telefoni|length }}</span> {% translate "dispositivi" %}</div>
+  <div class="riquadro"><span class="numero">{{ dati.avvisi_da_leggere }}</span> {% translate "avvisi da leggere" %}</div>
+  <div class="riquadro"><span class="numero">{{ dati.richieste_in_attesa }}</span> {% translate "richieste in attesa" %}</div>
+  <div class="riquadro"><span class="numero">{{ dati.tempo_extra_oggi }}</span> {% translate "minuti extra oggi" %}</div>
 </div>
-<h2>Pausa</h2>
+<h2>{% translate "Pausa" %}</h2>
 {% if dati.regole.pausa_fino %}
-  <p class="stato arancio">In pausa fino alle {{ dati.regole.pausa_fino|quando }}</p>
+  <p class="stato arancio">{% blocktranslate with fino=dati.regole.pausa_fino|quando %}In pausa fino alle {{ fino }}{% endblocktranslate %}</p>
   {% if not sola_lettura %}
   <form method="post" action="{% url 'eduwisp_family:pannello_pausa' figlio.pk %}">{% csrf_token %}
-    <input type="hidden" name="minuti" value="0"><button>Togli la pausa</button></form>
+    <input type="hidden" name="minuti" value="0"><button>{% translate "Togli la pausa" %}</button></form>
   {% endif %}
 {% else %}
-  <p>Blocca subito tutto, tranne le chiamate di emergenza.</p>
+  <p>{% translate "Blocca subito tutto, tranne le chiamate di emergenza." %}</p>
   {% if not sola_lettura %}
   <form method="post" action="{% url 'eduwisp_family:pannello_pausa' figlio.pk %}" class="in-riga">{% csrf_token %}
-    {% for m in pause %}<button name="minuti" value="{{ m }}">{{ m }} minuti</button>{% endfor %}
+    {% for m in pause %}<button name="minuti" value="{{ m }}">{% blocktranslate %}{{ m }} minuti{% endblocktranslate %}</button>{% endfor %}
   </form>
   {% endif %}
 {% endif %}
-<h2>Avvisi</h2>
+<h2>{% translate "Avvisi" %}</h2>
 <ul class="elenco">
 {% for a in dati.avvisi|slice:":8" %}
-  <li>{% if not a.letto %}<span class="stato arancio">Nuovo</span> {% endif %}{{ a.testo }}{% if a.dettaglio %}: {{ a.dettaglio }}{% endif %}
+  <li>{% if not a.letto %}<span class="stato arancio">{% translate "Nuovo" %}</span> {% endif %}{{ a.testo }}{% if a.dettaglio %}: {{ a.dettaglio }}{% endif %}
     <span class="nota">{{ a.il|quando }}</span></li>
-{% empty %}<li>Nessun avviso.</li>{% endfor %}
+{% empty %}<li>{% translate "Nessun avviso." %}</li>{% endfor %}
 </ul>
