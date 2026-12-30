@@ -1,12 +1,13 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Menu della lingua (ADR-0049): solo se il progetto offre più lingue. #}
+{# Niente onchange: la CSP del sito (script-src 'self') lo blocca, quindi il pulsante resta visibile. #}
 {% load i18n %}{% url 'set_language' as url_lingua %}{% get_available_languages as lingue %}
 {% if url_lingua and lingue|length > 1 %}{% get_current_language as lingua %}
 <form class="lingua" method="post" action="{{ url_lingua }}">{% csrf_token %}
   <input type="hidden" name="next" value="{{ request.get_full_path }}">
-  <select name="language" aria-label="{% translate 'Lingua' %}" onchange="this.form.submit()">
+  <select name="language" aria-label="{% translate 'Lingua' %}">
   {% for codice, nome in lingue %}<option value="{{ codice }}" lang="{{ codice }}"{% if codice == lingua %} selected{% endif %}>{{ nome }}</option>{% endfor %}
   </select>
-  <noscript><button type="submit">{% translate "Cambia" %}</button></noscript>
+  <button type="submit">{% translate "Cambia" %}</button>
 </form>
 {% endif %}
