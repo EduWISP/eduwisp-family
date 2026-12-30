@@ -109,6 +109,11 @@ def codice_nome(nome: str) -> str:
     return ("".join(c + v) + "XXX")[:3]
 
 
+def codice_luogo(codice: str) -> str:
+    """Il codice catastale del luogo di nascita (lettera e tre cifre), senza omocodie."""
+    return _senza_omocodia(normalizza(codice))[11:15]
+
+
 def controlla(
     codice: str, *, nome: str = "", cognome: str = "", nascita: date | None = None
 ) -> str:
